@@ -165,7 +165,9 @@ const express = (
       const newHeaders: Record<string, string | string[]> = {};
       response.headers.forEach((value, key) => {
         if (
-          !['content-length', 'transfer-encoding'].includes(key.toLowerCase())
+          !['content-encoding', 'content-length', 'transfer-encoding'].includes(
+            key.toLowerCase()
+          )
         ) {
           if (newHeaders[key]) {
             const prev = newHeaders[key];
