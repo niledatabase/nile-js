@@ -83,6 +83,29 @@ describe('Auth', () => {
       const result = await auth.getCsrf(true);
       expect(result).toBe(response);
     });
+
+    it('preserves existing session token when csrf response sets new cookies', async () => {
+      const existingHeaders = new Headers({
+        cookie: '__Secure-nile.session-token=caller-token',
+      });
+      const authed = new Auth(new Config({ headers: existingHeaders }));
+      const csrfHeaders = new Headers({
+        'set-cookie':
+          '__Secure-nile.csrf-token=newcsrf%7Csig; Path=/, __Secure-nile.callback-url=/cb; Path=/',
+      });
+      (fetchCsrf as jest.Mock).mockResolvedValue(
+        new Response('{"csrfToken":"newcsrf"}', { headers: csrfHeaders })
+      );
+
+      const result = await authed.getCsrf();
+      expect(result).toEqual({ csrfToken: 'newcsrf' });
+      expect(ctx.getLastUsed().headers.get('cookie')).toContain(
+        '__Secure-nile.session-token=caller-token'
+      );
+      expect(ctx.getLastUsed().headers.get('cookie')).toContain(
+        '__Secure-nile.csrf-token=newcsrf%7Csig'
+      );
+    });
   });
 
   describe('listProviders', () => {
@@ -138,6 +161,75 @@ describe('Auth', () => {
 
       const result = await auth.signUp({ email: 'a@b.com', password: 'pass' });
       expect(result).toBeUndefined();
+    });
+
+    it('preserves caller session for tenantId signup and replaces it with the new user token', async () => {
+      const callerHeaders = new Headers({
+        cookie: 'nile.session-token=caller-token',
+      });
+      const authed = new Auth(new Config({ headers: callerHeaders }));
+      const csrfHeaders = new Headers({
+        'set-cookie': 'nile.csrf-token=tok%7Csig; Path=/',
+      });
+      const newUserHeaders = new Headers({
+        'set-cookie': 'nile.session-token=new-user-token; Path=/',
+      });
+
+      (fetchProviders as jest.Mock).mockResolvedValue(
+        new Response('{"credentials":{"callbackUrl":"/cb"}}')
+      );
+      (fetchCsrf as jest.Mock).mockResolvedValue(
+        new Response('{"csrfToken":"tok"}', { headers: csrfHeaders })
+      );
+      let cookieDuringSignup: string | null = null;
+      (fetchSignUp as jest.Mock).mockImplementation(async () => {
+        cookieDuringSignup = ctx.get().headers.get('cookie');
+        return new Response('{"id":"user2","tenants":["tenant-1"]}', {
+          headers: newUserHeaders,
+        });
+      });
+
+      const result = await authed.signUp({
+        email: 'user2@b.com',
+        password: 'pass',
+        tenantId: 'tenant-1',
+      });
+
+      expect(result).toEqual({ id: 'user2', tenants: ['tenant-1'] });
+      expect(cookieDuringSignup).toContain('nile.session-token=caller-token');
+      expect(cookieDuringSignup).toContain('nile.csrf-token=tok%7Csig');
+      expect(parseToken(ctx.getLastUsed().headers)).toBe(
+        'nile.session-token=new-user-token'
+      );
+      expect(ctx.getLastUsed().headers.get('cookie')).not.toContain(
+        'caller-token'
+      );
+    });
+
+    it('clears prior session before signup when tenantId is not provided', async () => {
+      const callerHeaders = new Headers({
+        cookie: 'nile.session-token=caller-token',
+      });
+      const authed = new Auth(new Config({ headers: callerHeaders }));
+      const csrfHeaders = new Headers({
+        'set-cookie': 'nile.csrf-token=tok%7Csig; Path=/',
+      });
+
+      (fetchProviders as jest.Mock).mockResolvedValue(
+        new Response('{"credentials":{"callbackUrl":"/cb"}}')
+      );
+      (fetchCsrf as jest.Mock).mockResolvedValue(
+        new Response('{"csrfToken":"tok"}', { headers: csrfHeaders })
+      );
+      let cookieDuringSignup: string | null = null;
+      (fetchSignUp as jest.Mock).mockImplementation(async () => {
+        cookieDuringSignup = ctx.get().headers.get('cookie');
+        return new Response('{"id":"user1"}', { headers: mockHeaders });
+      });
+
+      await authed.signUp({ email: 'user1@b.com', password: 'pass' });
+
+      expect(cookieDuringSignup).not.toContain('caller-token');
     });
   });
 

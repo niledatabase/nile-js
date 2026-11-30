@@ -183,9 +183,12 @@ export default class Auth {
     return withNileContext(
       this.#config,
       async () => {
-        // be sure its fresh
-        ctx.set({ headers: null });
         const { email, password, ...params } = payload;
+        // Signing up into an existing tenant requires the caller's session so
+        // nile-auth can verify tenant membership; otherwise start with fresh headers.
+        if (!params.tenantId) {
+          ctx.set({ headers: null });
+        }
         if (!email || !password) {
           throw new Error(
             'Server side sign up requires a user email and password.'
@@ -228,7 +231,14 @@ export default class Auth {
           );
         }
         const { headers } = ctx.get();
-        headers?.append('cookie', token);
+        const cookie = [
+          parseCSRF(res.headers) ?? parseCSRF(headers),
+          parseCallback(res.headers) ?? parseCallback(headers),
+          token,
+        ]
+          .filter(Boolean)
+          .join('; ');
+        headers.set('cookie', cookie);
         ctx.set({ headers });
         // this will globally set headers for everyone, so how
         // do you make it so you can chain these together? or at least
