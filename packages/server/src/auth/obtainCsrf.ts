@@ -23,8 +23,8 @@ export default async function obtainCsrf<T = Response | { csrfToken: string }>(
     if (setCookie) {
       const cookie = [
         csrfCook,
-        parseCallback(res.headers),
-        parseToken(res.headers),
+        parseCallback(res.headers) ?? parseCallback(headers),
+        parseToken(res.headers) ?? parseToken(headers),
       ]
         .filter(Boolean)
         .join('; ');
