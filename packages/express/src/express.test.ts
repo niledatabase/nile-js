@@ -166,5 +166,47 @@ describe('express extension', () => {
       expect(res.status).not.toHaveBeenCalled();
       expect(result).toBe(ExtensionState.onHandleRequest);
     });
+
+    it('strips content-encoding, content-length, and transfer-encoding headers', async () => {
+      const upstreamHeaders = new Headers({
+        'content-type': 'application/json',
+        'content-encoding': 'gzip',
+        'content-length': '20',
+        'transfer-encoding': 'chunked',
+        'cache-control': 'no-store',
+      });
+      (instance.handlers.GET as jest.Mock).mockResolvedValue(
+        new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: upstreamHeaders,
+        })
+      );
+      const ext = expressExtension(mockApp)();
+      ext.onConfigure?.(instance);
+
+      const req = {
+        method: 'GET',
+        protocol: 'http',
+        get: () => 'localhost',
+        originalUrl: '/api/test',
+        headers: {},
+        body: {},
+      } as unknown as ExpressRequest;
+      const res = {
+        headersSent: false,
+        status: jest.fn().mockReturnThis(),
+        set: jest.fn().mockReturnThis(),
+        json: jest.fn(),
+        send: jest.fn(),
+      } as unknown as ExpressResponse;
+
+      await ext.onHandleRequest?.([req, res, jest.fn()]);
+
+      expect(res.set).toHaveBeenCalledWith({
+        'content-type': 'application/json',
+        'cache-control': 'no-store',
+      });
+      expect(res.json).toHaveBeenCalledWith({ ok: true });
+    });
   });
 });

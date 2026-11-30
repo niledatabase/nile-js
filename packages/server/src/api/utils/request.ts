@@ -9,6 +9,44 @@ import { Config } from '../../utils/Config';
 import { DEFAULT_PREFIX } from './routes';
 import { ctx } from './request-context';
 
+const NULL_BODY_STATUSES = new Set([204, 205, 304]);
+
+/**
+ * WHATWG/Node `fetch()` automatically decompresses `res.body` while keeping
+ * `content-encoding`, compressed `content-length`, and hop-by-hop
+ * `transfer-encoding` on `res.headers`. Strip those stale headers before
+ * returning the proxied `Response` so downstream servers/CDNs (Next.js,
+ * Vercel, Express, Elysia, H3/Nitro, etc.) do not emit an uncompressed body
+ * labeled with the upstream encoding (`ERR_CONTENT_DECODING_FAILED`).
+ */
+export function stripDecodedResponseHeaders(res: Response): Response {
+  if (!(res instanceof Response) || res.status < 200 || res.status > 599) {
+    return res;
+  }
+
+  const hasContentEncoding = res.headers.has('content-encoding');
+  const hasTransferEncoding = res.headers.has('transfer-encoding');
+
+  if (!hasContentEncoding && !hasTransferEncoding) {
+    return res;
+  }
+
+  const headers = new Headers(res.headers);
+  if (hasContentEncoding) {
+    headers.delete('content-encoding');
+    headers.delete('content-length');
+  }
+  if (hasTransferEncoding) {
+    headers.delete('transfer-encoding');
+  }
+
+  return new Response(NULL_BODY_STATUSES.has(res.status) ? null : res.body, {
+    status: res.status,
+    statusText: res.statusText,
+    headers,
+  });
+}
+
 export default async function request(
   url: string,
   _init: RequestInit & { request: Request },
@@ -126,7 +164,7 @@ export default async function request(
     _init
   );
   try {
-    const res: Response | void = await fetch(fullUrl, {
+    const fetchedRes: Response = await fetch(fullUrl, {
       ...params,
     }).catch((e) => {
       error('An error has occurred in the fetch', {
@@ -138,6 +176,7 @@ export default async function request(
         { status: 500 }
       );
     });
+    const res = stripDecodedResponseHeaders(fetchedRes);
     const loggingRes = typeof res?.clone === 'function' ? res?.clone() : null;
     info(`[${params.method ?? 'GET'}] ${fullUrl}`, {
       status: res?.status,
