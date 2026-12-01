@@ -24,3 +24,4 @@ storybook-static
 *.tsbuildinfo
 
 dist
+.npmrc

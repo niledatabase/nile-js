@@ -6,6 +6,7 @@ on:
       - closed
     branches:
       - main
+
 env:
   BRANCH_NAME: main
 
@@ -18,7 +19,7 @@ jobs:
       packages: write
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
           ref: ${{ env.BRANCH_NAME }}
@@ -28,37 +29,21 @@ jobs:
         run: corepack enable
 
       - name: Setup Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
-          node-version: "20.x"
+          node-version: "24.x"
+          cache: "yarn"
 
       - name: Authenticate to npm
         run: |
           echo "@niledatabase:registry=https://registry.npmjs.org/" >> .npmrc
           echo "registry=https://registry.npmjs.org/" >> .npmrc
-          echo "//registry.npmjs.org/:_authToken=$NPM_TOKEN" >> .npmrc
+          echo "//registry.npmjs.org/:_authToken=${NPM_TOKEN}" >> .npmrc
           npm whoami
         env:
           NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
 
-      - name: Install @niledatabase/server
-        working-directory: packages/server
-        run: yarn install --immutable
-
-      - name: Install @niledatabase/react
-        working-directory: packages/react
-        run: yarn install --immutable
-
-      - name: Install @niledatabase/client
-        working-directory: packages/client
-        run: yarn install --immutable
-
-      - name: Install @niledatabase/nextjs
-        working-directory: packages/nextjs
-        run: yarn install --immutable
-
-      - name: Install @niledatabase/elysia
-        working-directory: packages/elysia
+      - name: Install dependencies
         run: yarn install --immutable
 
       - name: Build @niledatabase/packages
@@ -79,16 +64,19 @@ jobs:
         run: |
           npx lerna publish from-git --yes --dist-tag alpha
 
-      - name: Update npmrc for GitHub
+      - name: Update npmrc for GitHub Packages
         run: |
-          rm -rf .npmrc
+          rm -f .npmrc
           echo "@niledatabase:registry=https://npm.pkg.github.com/" >> .npmrc
-          echo "//npm.pkg.github.com/:_authToken=$NPM_TOKEN" >> .npmrc
+          echo "//npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN}" >> .npmrc
         env:
-          NPM_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GITHUB_TOKEN: ${{ secrets.PAT }}
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Publish to GitHub Packages
-        run: npx lerna publish from-git --yes --registry=https://npm.pkg.github.com/
+        run: npx lerna publish from-git --yes --dist-tag alpha --registry=https://npm.pkg.github.com/
         env:
-          GITHUB_TOKEN: ${{ secrets.PAT }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Clean up npmrc
+        if: always()
+        run: rm -f .npmrc
