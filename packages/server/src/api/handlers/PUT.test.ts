@@ -9,6 +9,9 @@ import { HEADER_ORIGIN, HEADER_SECURE_COOKIES } from '../../utils/constants';
 import PUTTER from './PUT';
 
 jest.mock('../utils/auth', () => () => 'a session, relax');
+const TEST_TENANT_ID = '11111111-1111-4111-8111-111111111111';
+const TEST_USER_ID = '22222222-2222-4222-8222-222222222222';
+
 describe('Putter', () => {
   const apiGet = PUTTER(
     appRoutes(),
@@ -21,53 +24,48 @@ describe('Putter', () => {
   });
 
   [
-    ...Object.values(DefaultNileAuthRoutes),
+    DefaultNileAuthRoutes.TENANT,
+    DefaultNileAuthRoutes.INVITE,
+    DefaultNileAuthRoutes.ME,
     NileAuthRoutes.PASSWORD_RESET,
     `${DefaultNileAuthRoutes.TENANT_USER}/link`,
-  ]
-    .filter(
-      (str) =>
-        str !== DefaultNileAuthRoutes.SIGNUP &&
-        str !== DefaultNileAuthRoutes.TENANT_USERS &&
-        str !== DefaultNileAuthRoutes.USER_TENANTS &&
-        str !== DefaultNileAuthRoutes.USERS &&
-        str !== DefaultNileAuthRoutes.USER &&
-        str !== DefaultNileAuthRoutes.TENANT_USER
-    )
-    .forEach((key) => {
-      it(`matches ${key} `, async () => {
-        const headersArray: { key: string; value: string }[] = [];
-        let params: Request = {} as Request;
+  ].forEach((key) => {
+    it(`matches ${key} `, async () => {
+      const headersArray: { key: string; value: string }[] = [];
+      let params: Request = {} as Request;
 
-        const init = {
-          method: 'PUT',
-          headers: new Headers({
-            host: 'http://localhost:3000',
-          }),
-        };
-        const url = `http://localhost:3001/api${key}`;
+      const init = {
+        method: 'PUT',
+        headers: new Headers({
+          host: 'http://localhost:3000',
+        }),
+      };
+      const resolvedKey = key
+        .replace('{tenantId}', TEST_TENANT_ID)
+        .replace('{userId}', TEST_USER_ID);
+      const url = `http://localhost:3001/api${resolvedKey}`;
 
-        (global.fetch as jest.Mock) = jest.fn((url, p) => {
-          if (p) {
-            params = new Request(url, p);
-          }
-          return Promise.resolve({ status: 200 });
-        });
-
-        const fn = await apiGet(new Request(url, init));
-
-        expect(fn).toBeTruthy();
-        expect((fn as Response)?.status).toEqual(200);
-        params.headers.forEach((value, key) => {
-          if (key !== 'content-type') {
-            headersArray.push({ key, value });
-          }
-        });
-        expect(headersArray).toEqual([
-          { key: 'host', value: 'localhost:3001' },
-          { key: HEADER_ORIGIN, value: 'http://localhost:3001' },
-          { key: HEADER_SECURE_COOKIES, value: 'false' },
-        ]);
+      (global.fetch as jest.Mock) = jest.fn((url, p) => {
+        if (p) {
+          params = new Request(url, p);
+        }
+        return Promise.resolve({ status: 200 });
       });
+
+      const fn = await apiGet(new Request(url, init));
+
+      expect(fn).toBeTruthy();
+      expect((fn as Response)?.status).toEqual(200);
+      params.headers.forEach((value, key) => {
+        if (key !== 'content-type') {
+          headersArray.push({ key, value });
+        }
+      });
+      expect(headersArray).toEqual([
+        { key: 'host', value: 'localhost:3001' },
+        { key: HEADER_ORIGIN, value: 'http://localhost:3001' },
+        { key: HEADER_SECURE_COOKIES, value: 'false' },
+      ]);
     });
+  });
 });

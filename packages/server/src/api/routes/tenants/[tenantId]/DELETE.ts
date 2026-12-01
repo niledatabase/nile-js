@@ -1,4 +1,4 @@
-import { apiRoutes } from '../../../utils/routes';
+import { apiRoutes, isUUID } from '../../../utils/routes';
 import { Config } from '../../../../utils/Config';
 import fetch from '../../../utils/request';
 
@@ -37,9 +37,12 @@ export async function DELETE(
   init: RequestInit & { request: Request }
 ) {
   const yurl = new URL(init.request.url);
-  const [tenantId] = yurl.pathname.split('/').reverse();
+  const [tenantId] = yurl.pathname.replace(/\/+$/, '').split('/').reverse();
   if (!tenantId) {
     return new Response(null, { status: 404 });
+  }
+  if (!isUUID(tenantId)) {
+    return new Response('Invalid tenantId', { status: 400 });
   }
 
   init.method = 'DELETE';

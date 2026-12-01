@@ -3,6 +3,10 @@ import { Routes } from '../api/types';
 import { urlMatches } from '../api/utils/routes';
 import { NileConfig } from '../types';
 
+import { redactSensitiveData, safeSerializeMeta } from './redact';
+
+export { redactSensitiveData, safeSerializeMeta };
+
 const red = '\x1b[31m';
 const yellow = '\x1b[38;2;255;255;0m';
 const purple = '\x1b[38;2;200;160;255m';
@@ -16,7 +20,7 @@ const baseLogger = (config: void | NileConfig, ...params: unknown[]) => ({
         `${orange}[niledb]${reset}${purple}[DEBUG]${reset}${params.join(
           ''
         )}${reset} ${message}`,
-        meta ? `${JSON.stringify(meta)}` : ''
+        safeSerializeMeta(meta)
       );
     }
   },
@@ -26,7 +30,7 @@ const baseLogger = (config: void | NileConfig, ...params: unknown[]) => ({
         `${orange}[niledb]${reset}${purple}[DEBUG]${reset}${params.join(
           ''
         )}${reset} ${message}`,
-        meta ? `${JSON.stringify(meta)}` : ''
+        safeSerializeMeta(meta)
       );
     }
   },
@@ -36,7 +40,7 @@ const baseLogger = (config: void | NileConfig, ...params: unknown[]) => ({
         `${orange}[niledb]${reset}${purple}[DEBUG]${reset}${params.join(
           ''
         )}${reset} ${message}`,
-        meta ? `${JSON.stringify(meta)}` : ''
+        safeSerializeMeta(meta)
       );
     }
   },
@@ -46,7 +50,7 @@ const baseLogger = (config: void | NileConfig, ...params: unknown[]) => ({
         `${orange}[niledb]${reset}${yellow}[WARN]${reset}${params.join(
           ''
         )}${reset} ${message}`,
-        meta ? JSON.stringify(meta) : ''
+        safeSerializeMeta(meta)
       );
     }
   },
@@ -55,7 +59,7 @@ const baseLogger = (config: void | NileConfig, ...params: unknown[]) => ({
       `${orange}[niledb]${reset}${red}[ERROR]${reset}${params.join(
         ''
       )}${red} ${message}`,
-      meta ? meta : '',
+      meta ? redactSensitiveData(meta) : '',
       `${reset}`
     );
   },

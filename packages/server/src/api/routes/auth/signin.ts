@@ -31,7 +31,12 @@
 
 import { Routes } from '../../types';
 import { Config } from '../../../utils/Config';
-import { NileAuthRoutes, proxyRoutes, urlMatches } from '../../utils/routes';
+import {
+  isValidProviderSlug,
+  NileAuthRoutes,
+  proxyRoutes,
+  urlMatches,
+} from '../../utils/routes';
 import request from '../../utils/request';
 import { ctx } from '../../utils/request-context';
 
@@ -45,9 +50,15 @@ export default async function route(req: Request, config: Config) {
     headers: req.headers,
   };
   if (req.method === 'POST') {
-    const [provider] = new URL(req.url).pathname.split('/').reverse();
+    const [provider] = new URL(req.url).pathname
+      .replace(/\/+$/, '')
+      .split('/')
+      .reverse();
+    if (!provider || !isValidProviderSlug(provider)) {
+      return new Response('Invalid provider', { status: 400 });
+    }
 
-    url = `${proxyRoutes(config.apiUrl)[key]}/${provider}`;
+    url = `${proxyRoutes(config.apiUrl)[key]}/${encodeURIComponent(provider)}`;
   }
 
   const passThroughUrl = new URL(req.url);
