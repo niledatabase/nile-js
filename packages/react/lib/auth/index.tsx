@@ -64,21 +64,57 @@ function useOnline() {
   return isOnline;
 }
 
+const createAuthorizerSnapshot = (): AuthState => ({
+  basePath: auth.state.basePath,
+  baseUrl: auth.state.baseUrl,
+  lastSync: auth.state.lastSync,
+  getSession: auth.state.getSession,
+  session: auth.state.session,
+  loading: auth.state.loading,
+});
+
+const serverAuthorizerSnapshot: AuthState = Object.freeze({
+  basePath: auth.state.basePath,
+  baseUrl: auth.state.baseUrl,
+  lastSync: 0,
+  getSession: () => undefined,
+  session: undefined,
+  loading: true,
+});
+
+let cachedAuthorizerSnapshot: AuthState = createAuthorizerSnapshot();
+
 const subscribeToAuthorizer = (onStoreChange: () => void) => {
   const handler: Listener = () => {
+    cachedAuthorizerSnapshot = createAuthorizerSnapshot();
     onStoreChange();
   };
   auth.addListener(handler);
   return () => auth.removeListener(handler);
 };
 
-const getAuthorizerSnapshot = () => auth.state;
+const getAuthorizerSnapshot = (): AuthState => {
+  const current = auth.state;
+  if (
+    cachedAuthorizerSnapshot.session !== current.session ||
+    cachedAuthorizerSnapshot.loading !== current.loading ||
+    cachedAuthorizerSnapshot.basePath !== current.basePath ||
+    cachedAuthorizerSnapshot.baseUrl !== current.baseUrl ||
+    cachedAuthorizerSnapshot.lastSync !== current.lastSync ||
+    cachedAuthorizerSnapshot.getSession !== current.getSession
+  ) {
+    cachedAuthorizerSnapshot = createAuthorizerSnapshot();
+  }
+  return cachedAuthorizerSnapshot;
+};
+
+const getAuthorizerServerSnapshot = (): AuthState => serverAuthorizerSnapshot;
 
 function useAuthorizerState() {
   return React.useSyncExternalStore(
     subscribeToAuthorizer,
     getAuthorizerSnapshot,
-    getAuthorizerSnapshot
+    getAuthorizerServerSnapshot
   );
 }
 
@@ -193,8 +229,6 @@ export function SessionProvider(props: SessionProviderProps) {
   } = props;
   const state = useAuthorizerState();
 
-  if (props.basePath) auth.state.basePath = props.basePath;
-
   const providedSession =
     props.session && !(props.session instanceof Response)
       ? props.session
@@ -206,6 +240,9 @@ export function SessionProvider(props: SessionProviderProps) {
       : state.session ?? null;
 
   React.useEffect(() => {
+    if (props.basePath) {
+      auth.state.basePath = props.basePath;
+    }
     if (props.session && !(props.session instanceof Response)) {
       auth.initialize({ baseUrl: props.baseUrl, session: props.session });
     } else {
@@ -213,7 +250,7 @@ export function SessionProvider(props: SessionProviderProps) {
         auth.getSession({ baseUrl: props.baseUrl });
       }
     }
-  }, [props.baseUrl, props.session]);
+  }, [props.basePath, props.baseUrl, props.session]);
 
   const isOnline = useOnline();
   const shouldRefetch = refetchWhenOffline !== false || isOnline;
@@ -228,7 +265,7 @@ export function SessionProvider(props: SessionProviderProps) {
     if (refetchInterval && shouldRefetch) {
       const refetchIntervalTimer = setInterval(() => {
         if (auth.state.session) {
-          auth.state.getSession({ event: 'poll' });
+          auth.getSession({ event: 'poll' });
         }
       }, refetchInterval * 1000);
       return () => clearInterval(refetchIntervalTimer);
@@ -247,7 +284,6 @@ export function SessionProvider(props: SessionProviderProps) {
     return () => {
       auth.state.lastSync = 0;
       auth.state.session = undefined;
-      auth.state.getSession = () => undefined;
       unsubscribe();
       document.removeEventListener(
         'visibilitychange',
@@ -257,7 +293,11 @@ export function SessionProvider(props: SessionProviderProps) {
     };
   }, [refetchOnWindowFocus, visibilityHandler]);
 
-  const status = getStatus(state.loading, session);
+  const isLoading =
+    state.session === undefined && providedSession !== undefined
+      ? false
+      : state.loading;
+  const status = getStatus(isLoading, session);
   const value = React.useMemo(() => {
     return {
       data: session ?? null,
