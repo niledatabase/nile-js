@@ -23,8 +23,24 @@ import {
 import { logger, LoggerInstance } from './logger';
 import { broadcast } from './broadcast';
 import { createObservableObject } from './observable';
+import { sanitizeRedirectUrl } from './sanitizeRedirectUrl';
 
 const SESSION_CACHE_TTL_MS = 5_000;
+
+function extractErrorParam(url: unknown): string | null {
+  if (typeof url !== 'string' || !url) {
+    return null;
+  }
+  try {
+    const base =
+      typeof window !== 'undefined' && window.location?.origin
+        ? window.location.origin
+        : 'http://localhost';
+    return new URL(url, base).searchParams.get('error');
+  } catch {
+    return null;
+  }
+}
 
 export type GetSessionParams = CtxOrReq & {
   event?: 'storage' | 'timer' | 'hidden' | string;
@@ -408,6 +424,7 @@ export default class Authorizer {
       fetchUrl,
       basePath,
     } = options ?? {};
+    const safeCallbackUrl = sanitizeRedirectUrl(callbackUrl);
 
     if (basePath) {
       this.state.basePath = basePath;
@@ -428,7 +445,7 @@ export default class Authorizer {
       method: 'post',
       body: new URLSearchParams({
         csrfToken: String(await this.getCsrfToken()),
-        callbackUrl,
+        callbackUrl: safeCallbackUrl,
         json: String(true),
       }),
     };
@@ -441,12 +458,12 @@ export default class Authorizer {
 
     // in the case you are going x-origin, we don't want to trust the nile.callback-url, so we will not redirect and just refresh the page
     if (this.requestInit?.credentials) {
-      window.location.href = callbackUrl;
-      if (callbackUrl.includes('#')) window.location.reload();
+      window.location.href = safeCallbackUrl;
+      if (safeCallbackUrl.includes('#')) window.location.reload();
       return undefined as R extends true ? undefined : SignOutResponse;
     }
     if (options?.redirect ?? true) {
-      const url = res?.data?.url ?? callbackUrl;
+      const url = sanitizeRedirectUrl(res?.data?.url ?? safeCallbackUrl);
       window.location.href = url;
       // If url contains a hash, the browser does not reload the page. We reload manually
       if (url.includes('#')) window.location.reload();
@@ -488,6 +505,8 @@ export default class Authorizer {
       redirect = true,
       ...remaining
     } = options ?? {};
+    const safeCallbackUrl = sanitizeRedirectUrl(callbackUrl);
+    const safeResetUrl = sanitizeRedirectUrl(resetUrl);
 
     if (baseUrl) {
       this.baseUrl = baseUrl;
@@ -531,9 +550,9 @@ export default class Authorizer {
       body: new URLSearchParams({
         ...remaining,
         csrfToken: String(await this.getCsrfToken(csrfUrl)),
-        callbackUrl,
+        callbackUrl: safeCallbackUrl,
         json: String(true),
-        resetUrl,
+        resetUrl: safeResetUrl,
       }),
     });
     if (data?.ok && this.requestInit?.credentials && isSupportingReturn) {
@@ -547,13 +566,11 @@ export default class Authorizer {
       'scope' in data.data &&
       (redirect || !isSupportingReturn)
     ) {
-      const url = data?.data.url ?? callbackUrl;
       // if it's got an error, don't do anything.
-      const error = data?.data?.url
-        ? new URL(String(data?.data?.url)).searchParams.get('error')
-        : null;
+      const error = extractErrorParam(data?.data?.url);
 
       if (!error) {
+        const url = sanitizeRedirectUrl(data?.data?.url ?? safeCallbackUrl);
         window.location.href = url;
         if (url.includes('#')) window.location.reload();
         return;
@@ -561,15 +578,16 @@ export default class Authorizer {
     }
 
     if (data?.ok && (redirect || !isSupportingReturn)) {
-      const url = data?.data.url ?? callbackUrl;
+      const candidate = data?.data?.url ?? safeCallbackUrl;
+      const url = sanitizeRedirectUrl(candidate, {
+        allowExternalOrigin: !isSupportingReturn && Boolean(data?.data?.url),
+      });
       window.location.href = url;
       if (url.includes('#')) window.location.reload();
       return;
     }
 
-    const error = data?.data?.url
-      ? new URL(String(data?.data?.url)).searchParams.get('error')
-      : null;
+    const error = extractErrorParam(data?.data?.url);
 
     if (data?.ok) {
       await this.initialize();
@@ -659,9 +677,7 @@ export default class Authorizer {
       body: JSON.stringify({ email, password }),
     });
 
-    const error = data?.url
-      ? new URL(data.url).searchParams.get('error')
-      : null;
+    const error = extractErrorParam(data?.url);
 
     if (!error) {
       if (data) {
@@ -674,7 +690,7 @@ export default class Authorizer {
       }
 
       if (options?.redirect ?? true) {
-        const url = callbackUrl;
+        const url = sanitizeRedirectUrl(callbackUrl);
         window.location.href = url;
         // If url contains a hash, the browser does not reload the page. We reload manually
         if (url.includes('#')) window.location.reload();

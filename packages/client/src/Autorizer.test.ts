@@ -113,7 +113,7 @@ describe('Authorizer', () => {
       const credResponse = {
         google: { type: 'google' },
       };
-      const redirectUrl = 'http://someurl.com';
+      const redirectUrl = 'http://someurl.com/';
       fetchMock
         .mockImplementationOnce(() =>
           Promise.resolve(mockResponse(credResponse))
@@ -128,6 +128,48 @@ describe('Authorizer', () => {
       await authorizer.signIn('google');
       expect(window.location.href).toEqual(redirectUrl);
       expect(broadcast.post).not.toHaveBeenCalled();
+    });
+
+    it('should block javascript: and external open redirects on credentials signIn', async () => {
+      const credResponse = {
+        credentials: { type: 'credentials' },
+      };
+      fetchMock
+        .mockImplementationOnce(() =>
+          Promise.resolve(mockResponse(credResponse))
+        )
+        .mockImplementationOnce(() =>
+          Promise.resolve(mockResponse(credResponse))
+        )
+        .mockImplementationOnce(() =>
+          Promise.resolve(mockResponse({ url: 'javascript:alert(1)' }))
+        );
+
+      await authorizer.signIn('credentials', {
+        email: 'a',
+        password: 'b',
+        callbackUrl: 'https://evil.example/steal',
+      });
+      expect(window.location.href).toBe('/');
+    });
+
+    it('should block javascript: redirect even for OAuth signIn', async () => {
+      const credResponse = {
+        google: { type: 'google' },
+      };
+      fetchMock
+        .mockImplementationOnce(() =>
+          Promise.resolve(mockResponse(credResponse))
+        )
+        .mockImplementationOnce(() =>
+          Promise.resolve(mockResponse(credResponse))
+        )
+        .mockImplementationOnce(() =>
+          Promise.resolve(mockResponse({ url: 'javascript:alert(1)' }))
+        );
+
+      await authorizer.signIn('google');
+      expect(window.location.href).toBe('/');
     });
 
     it('should throw on failed sign-in', async () => {
@@ -155,6 +197,18 @@ describe('Authorizer', () => {
         data: { trigger: 'signout' },
       });
     });
+
+    it('should block external and javascript: callbackUrl on signOut', async () => {
+      fetchMock
+        .mockImplementationOnce(() => Promise.resolve(mockResponse({})))
+        .mockImplementationOnce(() =>
+          Promise.resolve(mockResponse({ url: '//evil.example/phish' }))
+        );
+
+      await authorizer.signOut({ callbackUrl: 'javascript:alert(1)' });
+
+      expect(window.location.href).toBe('/');
+    });
   });
 
   describe('signUp', () => {
@@ -165,7 +219,8 @@ describe('Authorizer', () => {
       jest.clearAllMocks();
       localStorage.clear();
       (global as any).URLSearchParams = URLSearchParams;
-      window.location.href = 'http://localhost';
+      (window as any).location.origin = 'http://localhost';
+      window.location.href = 'http://localhost/';
       window.location.reload = jest.fn();
       jest.spyOn(authorizer, 'initialize').mockResolvedValue(undefined as any);
       jest.spyOn(authorizer, 'getSession').mockResolvedValue(undefined as any);
@@ -195,7 +250,7 @@ describe('Authorizer', () => {
 
       expect(authorizer.initialize).toHaveBeenCalled();
       expect(authorizer.getSession).toHaveBeenCalled();
-      expect(window.location.href).toBe('http://localhost');
+      expect(window.location.href).toBe('http://localhost/');
       expect(window.location.reload).not.toHaveBeenCalled();
     });
 
@@ -282,8 +337,20 @@ describe('Authorizer', () => {
         redirect: false,
       });
 
-      expect(window.location.href).toBe('http://localhost');
+      expect(window.location.href).toBe('http://localhost/');
       expect(window.location.reload).not.toHaveBeenCalled();
+    });
+
+    it('should block external and javascript: callbackUrl on signUp', async () => {
+      mockFetchResponse({ token: 'abc' });
+
+      await authorizer.signUp({
+        email: 'joe@a.com',
+        password: 'pw',
+        callbackUrl: 'javascript:alert(1)',
+      });
+
+      expect(window.location.href).toBe('/');
     });
 
     it('should handle auth override with baseUrl and requestInit', async () => {

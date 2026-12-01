@@ -1,4 +1,4 @@
-import { mfa } from '@niledatabase/client';
+import { mfa, sanitizeRedirectUrl } from '@niledatabase/client';
 import { useState, useEffect, useCallback } from 'react';
 
 import {
@@ -13,15 +13,20 @@ import {
   parseAuthenticatorResponse,
   parseEmailResponse,
 } from './utils';
+import { storeMfaChallenge } from './storage';
+
+const DEFAULT_MFA_PROMPT_PATH = '/mfa/prompt';
 
 export const useMultiFactor = ({
   method,
   currentMethod,
+  promptPath = DEFAULT_MFA_PROMPT_PATH,
   onRedirect,
   onChallengeRedirect,
 }: UseMfaEnrollmentOptions): UseMfaEnrollmentResult<MfaSetup> => {
   const [setup, setSetup] = useState<MfaSetup | null>(null);
   const [errorType, setErrorType] = useState<EnrollmentError>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isStartingSetup, setIsStartingSetup] = useState(false);
   const [isRequestingDisable, setIsRequestingDisable] = useState(false);
   const parseResponse =
@@ -30,12 +35,13 @@ export const useMultiFactor = ({
       : parseEmailResponse;
   const navigate = useCallback(
     (url: string) => {
+      const safeUrl = sanitizeRedirectUrl(url);
       if (onRedirect) {
-        onRedirect(url);
+        onRedirect(safeUrl);
         return;
       }
       if (typeof window !== 'undefined') {
-        window.location.assign(url);
+        window.location.assign(safeUrl);
       }
     },
     [onRedirect]
@@ -48,8 +54,10 @@ export const useMultiFactor = ({
         return;
       }
 
+      // Store challenge token in sessionStorage rather than putting it in URL query params
+      storeMfaChallenge(params);
+
       const searchParams = new URLSearchParams({
-        token: params.token,
         method: params.method,
         scope: params.scope,
       });
@@ -58,16 +66,29 @@ export const useMultiFactor = ({
         searchParams.set('destination', params.destination);
       }
 
-      navigate(`/mfa/prompt?${searchParams.toString()}`);
+      const safePromptPath = sanitizeRedirectUrl(promptPath, {
+        fallback: DEFAULT_MFA_PROMPT_PATH,
+      });
+      const separator = safePromptPath.includes('?') ? '&' : '?';
+      navigate(`${safePromptPath}${separator}${searchParams.toString()}`);
     },
-    [navigate, onChallengeRedirect]
+    [navigate, onChallengeRedirect, promptPath]
   );
 
   const startSetup = useCallback(async () => {
     setIsStartingSetup(true);
     setErrorType(null);
+    setErrorMessage(null);
     try {
       const response = await mfa({ scope: 'setup', method });
+
+      const responseError = getResponseError(response);
+      if (responseError) {
+        setSetup(null);
+        setErrorType('setup');
+        setErrorMessage(responseError);
+        return;
+      }
 
       const redirectUrl = getRedirectUrl(response);
       if (redirectUrl) {
@@ -104,8 +125,16 @@ export const useMultiFactor = ({
   const startDisable = useCallback(async () => {
     setIsRequestingDisable(true);
     setErrorType(null);
+    setErrorMessage(null);
     try {
       const response = await mfa({ method });
+
+      const responseError = getResponseError(response);
+      if (responseError) {
+        setErrorType('disable');
+        setErrorMessage(responseError);
+        return;
+      }
 
       const redirectUrl = getRedirectUrl(response);
       if (redirectUrl) {
@@ -129,6 +158,7 @@ export const useMultiFactor = ({
 
   useEffect(() => {
     setErrorType(null);
+    setErrorMessage(null);
     setSetup(null);
     return () => {
       setSetup(null);
@@ -139,6 +169,7 @@ export const useMultiFactor = ({
     setup,
     loading: isStartingSetup || isRequestingDisable,
     errorType,
+    errorMessage,
     startSetup,
     startDisable,
   };
@@ -149,9 +180,34 @@ const getRedirectUrl = (value: unknown): string | null => {
     return value.url;
   }
 
-  if (value instanceof Response && typeof value.url === 'string') {
+  if (
+    typeof Response !== 'undefined' &&
+    value instanceof Response &&
+    typeof value.url === 'string'
+  ) {
     return value.url;
   }
 
+  return null;
+};
+
+const getResponseError = (value: unknown): string | null => {
+  const url = getRedirectUrl(value);
+  if (!url) {
+    return null;
+  }
+  try {
+    const base =
+      typeof window !== 'undefined' && window.location?.origin
+        ? window.location.origin
+        : 'http://localhost';
+    const parsed = new URL(url, base);
+    const error = parsed.searchParams.get('error');
+    if (error) {
+      return error;
+    }
+  } catch {
+    return null;
+  }
   return null;
 };

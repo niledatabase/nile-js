@@ -22,6 +22,7 @@ export type CopyState = 'idle' | 'copied' | 'error';
 export type EnrollMfaProps = {
   enrolled?: boolean;
   enrolledMethod?: MfaMethod | null;
+  promptPath?: string;
   onRedirect?: (url: string) => void;
   onChallengeRedirect?: (params: ChallengeRedirect) => void;
 };
@@ -51,6 +52,7 @@ export type EnrollmentError =
 export type UseMfaEnrollmentOptions = {
   method: MfaMethod;
   currentMethod: MfaMethod | null;
+  promptPath?: string;
   onRedirect?: (url: string) => void;
   onChallengeRedirect?: (params: ChallengeRedirect) => void;
 };
@@ -59,6 +61,7 @@ export type UseMfaEnrollmentResult<TSetup extends MfaSetup> = {
   setup: TSetup | null;
   loading: boolean;
   errorType: EnrollmentError;
+  errorMessage: string | null;
   startSetup: () => Promise<void>;
   startDisable: () => Promise<void>;
 };

@@ -45,6 +45,9 @@ export {
   MultiFactorAuthenticator,
   MultiFactorEmail,
   MultiFactorChallenge,
+  storeMfaChallenge,
+  readMfaChallenge,
+  clearMfaChallenge,
 } from './MultiFactor';
 export {
   default as TenantSelector,
