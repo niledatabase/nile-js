@@ -24,14 +24,10 @@ export default async function route(request: Request, config: Config) {
     info('401');
     return new Response(null, { status: 401 });
   }
-  const [possibleTenantId] = new URL(request.url).pathname
-    .replace(/\/+$/, '')
-    .split('/')
-    .reverse();
 
   switch (request.method) {
     case 'GET':
-      if (isUUID(possibleTenantId)) {
+      if (matchRoutePattern(request.url, config.routes.TENANT)) {
         return await TENANT_GET(config, { request }, info);
       }
       return await GET(config, session, { request });

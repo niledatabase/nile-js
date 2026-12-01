@@ -53,6 +53,8 @@ export class Config {
   isScoped?: boolean;
   /** @internal True once a scoped handle has already hydrated extensions */
   skipDefaultExtensions?: boolean;
+  /** @internal ALS store associated with a callback-scoped handle */
+  boundStore?: PartialContext;
 
   /**
    * The nile-auth url

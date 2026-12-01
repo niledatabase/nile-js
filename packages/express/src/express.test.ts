@@ -1,6 +1,7 @@
 import { Readable } from 'stream';
 
 import {
+  ctx as serverCtx,
   CTX,
   ExtensionState,
   PartialContext,
@@ -155,6 +156,39 @@ describe('express extension', () => {
       // Must NOT fire unawaited instance.withContext in middleware
       expect(instance.withContext).not.toHaveBeenCalled();
     });
+
+    it('populates @niledatabase/server ALS ctx in app.use and app.param so direct nile.query() stays tenant-scoped', async () => {
+      const ext = expressExtension(mockApp)();
+      ext.onConfigure?.(instance);
+
+      const useMiddleware = (mockApp.use as jest.Mock).mock.calls[0][0];
+      const paramMiddleware = (mockApp.param as jest.Mock).mock.calls[0][1];
+
+      let seenTenant: string | null | undefined;
+      let seenCookie: string | null | undefined;
+      const req = {
+        headers: { cookie: 'nile.session-token=tok' },
+      } as unknown as ExpressRequest;
+
+      await new Promise<void>((resolve) => {
+        useMiddleware(req, {}, () => {
+          paramMiddleware(
+            req,
+            {},
+            () => {
+              const active = serverCtx.get();
+              seenTenant = active.tenantId;
+              seenCookie = active.headers.get('cookie');
+              resolve();
+            },
+            'tenant-direct'
+          );
+        });
+      });
+
+      expect(seenTenant).toBe('tenant-direct');
+      expect(seenCookie).toBe('nile.session-token=tok');
+    });
   });
 
   describe('onHandleRequest', () => {
@@ -285,6 +319,26 @@ describe('express extension', () => {
       await expect(forwardedStream.json()).resolves.toEqual({
         name: 'RawTenant',
       });
+
+      // Express 4 express.json() sets req.body = {} on form-urlencoded requests
+      // while leaving the stream unconsumed and _body falsy
+      const formStream = Readable.from([
+        Buffer.from('email=user%40example.com&password=secret'),
+      ]);
+      const express4FormReq = Object.assign(formStream, {
+        method: 'POST',
+        protocol: 'http',
+        get: () => 'localhost',
+        originalUrl: '/api/auth/callback/credentials',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: {},
+      }) as unknown as ExpressRequest;
+      await ext.onHandleRequest?.([express4FormReq, makeRes(), jest.fn()]);
+      const [forwardedForm] = (instance.handlers.POST as jest.Mock).mock
+        .calls[2];
+      await expect(forwardedForm.text()).resolves.toBe(
+        'email=user%40example.com&password=secret'
+      );
     });
 
     it('handles non-JSON response fallback', async () => {

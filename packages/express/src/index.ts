@@ -1,7 +1,8 @@
-import { AsyncLocalStorage } from 'async_hooks';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { IncomingHttpHeaders } from 'http';
 
 import {
+  ctx as serverCtx,
   CTX,
   ExtensionState,
   Server,
@@ -79,13 +80,21 @@ const express = (
 
         app.use(
           (req: ExpressRequest, _res: ExpressResponse, next: NextFunction) => {
+            const headers = new Headers(normalizeHeaders(req.headers));
             const store = new Map<string, PartialContext>();
             store.set('context', {
               tenantId: undefined,
               userId: undefined,
-              headers: new Headers(normalizeHeaders(req.headers)),
+              headers,
             });
-            contextStore.run(store, () => next());
+            serverCtx.run(
+              {
+                headers: new Headers(headers),
+                tenantId: undefined,
+                userId: undefined,
+              },
+              () => contextStore.run(store, () => next())
+            );
           }
         );
 
@@ -94,15 +103,20 @@ const express = (
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
           (req: any, _res: any, next: any, tenantId: string) => {
             debug(`tenantId param set: ${tenantId}`);
+            const headers = new Headers(normalizeHeaders(req.headers));
             const store = contextStore.getStore();
             if (store) {
               const prev = store.get('context');
               store.set('context', {
                 ...prev,
                 tenantId,
-                headers: new Headers(normalizeHeaders(req.headers)),
+                headers,
               });
             }
+            serverCtx.set({
+              tenantId,
+              headers: new Headers(headers),
+            });
             next();
           }
         );
@@ -251,6 +265,34 @@ async function extractRequestBody(
   if (body instanceof Uint8Array) {
     return body;
   }
+
+  // Express 4's express.json() initializes `req.body = {}` even when it skips
+  // non-JSON content types (like application/x-www-form-urlencoded), leaving
+  // the raw HTTP stream unconsumed and `req._body` falsy. Read the stream first
+  // in that case instead of serializing `{}`.
+  const isUnparsedStream =
+    typeof req.on === 'function' &&
+    typeof req[Symbol.asyncIterator] === 'function' &&
+    req.readable &&
+    !req.readableEnded &&
+    !(req as { _body?: boolean })._body;
+
+  const isEmptyPlainObject =
+    body !== null &&
+    typeof body === 'object' &&
+    !Array.isArray(body) &&
+    Object.keys(body).length === 0;
+
+  if (isUnparsedStream && (body === undefined || isEmptyPlainObject)) {
+    const chunks: Buffer[] = [];
+    for await (const chunk of req) {
+      chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+    }
+    if (chunks.length > 0) {
+      return new Uint8Array(Buffer.concat(chunks));
+    }
+  }
+
   if (body !== undefined && body !== null) {
     const contentType = headers.get('content-type')?.toLowerCase() ?? '';
     if (
@@ -266,22 +308,6 @@ async function extractRequestBody(
       return params.toString();
     }
     return JSON.stringify(body);
-  }
-
-  // Fallback when express.json() / express.urlencoded() was not mounted before Nile
-  if (
-    typeof req.on === 'function' &&
-    req.readable &&
-    !req.readableEnded &&
-    req.body === undefined
-  ) {
-    const chunks: Buffer[] = [];
-    for await (const chunk of req) {
-      chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
-    }
-    if (chunks.length > 0) {
-      return new Uint8Array(Buffer.concat(chunks));
-    }
   }
 
   return undefined;

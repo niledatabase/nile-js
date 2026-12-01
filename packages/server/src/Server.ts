@@ -20,6 +20,7 @@ import {
   ctx,
   getActiveContext,
   resolveNileContext,
+  shouldUseOwnScopedContext,
   withNileContext,
 } from './api/utils/request-context';
 import { getTenantId } from './utils/Config/envVars';
@@ -206,7 +207,7 @@ export class Server {
       return withNileContext(
         this.#config,
         async () => {
-          const scoped = this.#spawnScoped(ctx.get());
+          const scoped = this.#spawnScoped(ctx.get(), getActiveContext());
           return fn(scoped);
         },
         {
@@ -242,12 +243,12 @@ export class Server {
       return withNileContext(
         this.#config,
         async () => {
-          const scoped = this.#spawnScoped(ctx.get());
+          const scoped = this.#spawnScoped(ctx.get(), getActiveContext());
           return fn(scoped);
         },
         {
           overrides: clearOverrides,
-          skipExtensions: true,
+          skipTenantUserExtensions: true,
           name: 'noContext',
         }
       );
@@ -255,7 +256,7 @@ export class Server {
 
     const resolvedContext = await resolveNileContext(this.#config, {
       overrides: clearOverrides,
-      skipExtensions: true,
+      skipTenantUserExtensions: true,
     });
     return this.#spawnScoped(resolvedContext);
   }
@@ -265,13 +266,16 @@ export class Server {
    */
   getContext(): Context {
     const active = getActiveContext();
+    if (shouldUseOwnScopedContext(this.#config, active)) {
+      return cloneContext(this.#config.context);
+    }
     if (active) {
       return cloneContext(active);
     }
     return cloneContext(this.#config.context);
   }
 
-  #spawnScoped(scopedContext: Context): this {
+  #spawnScoped(scopedContext: Context, boundStore?: Context): this {
     const clonedConfig = Object.assign(
       Object.create(Config.prototype),
       this.#config,
@@ -279,6 +283,7 @@ export class Server {
         context: cloneContext(scopedContext),
         isScoped: true,
         skipDefaultExtensions: true,
+        boundStore,
       }
     ) as Config;
 

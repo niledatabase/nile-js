@@ -1,5 +1,10 @@
 import { createApp, createRouter, defineEventHandler, toWebHandler } from 'h3';
-import type { CTX, NileHandlers, PartialContext } from '@niledatabase/server';
+import {
+  ctx as serverCtx,
+  type CTX,
+  type NileHandlers,
+  type PartialContext,
+} from '@niledatabase/server';
 
 import { nitro, withNitroContext } from './index';
 
@@ -168,9 +173,12 @@ describe('@niledatabase/nitro extension', () => {
             },
           } as unknown as CTX;
           await ext.withContext?.(mockCtx);
+          const directCtx = serverCtx.get();
           return {
             tenantId: captured.tenantId,
             cookie: captured.headers?.get('cookie'),
+            directTenantId: directCtx.tenantId,
+            directCookie: directCtx.headers.get('cookie'),
           };
         });
       })
@@ -186,6 +194,8 @@ describe('@niledatabase/nitro extension', () => {
     expect(await res.json()).toEqual({
       tenantId: 'tenant-123',
       cookie: 'nile.session-token=tok1',
+      directTenantId: 'tenant-123',
+      directCookie: 'nile.session-token=tok1',
     });
   });
 });

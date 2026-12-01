@@ -52,20 +52,29 @@ export class PoolWithLogger extends pg.Pool {
     const tenantId = assertValidUUID(this.tenantId, 'tenantId');
     const userId = assertValidUUID(this.userId, 'userId');
 
-    if (userId) {
-      await client.query(
-        "SELECT set_config('nile.tenant_id', $1, false), set_config('nile.user_id', $2, false)",
-        [tenantId, userId]
-      );
-      this.debug(
-        `connection context set: tenantId=${tenantId} userId=${userId}`
-      );
-    } else {
-      await client.query(
-        "SELECT set_config('nile.tenant_id', $1, false), set_config('nile.user_id', NULL, false)",
-        [tenantId]
-      );
-      this.debug(`connection context set: tenantId=${tenantId}`);
+    // Attach a temporary error listener while set_config runs because pg-pool
+    // removes its idleListener before super.connect() resolves, and pg.Client
+    // still emits 'error' on socket drops during active queries.
+    const onError = () => undefined;
+    client.on?.('error', onError);
+    try {
+      if (userId) {
+        await client.query(
+          "SELECT set_config('nile.tenant_id', $1, false), set_config('nile.user_id', $2, false)",
+          [tenantId, userId]
+        );
+        this.debug(
+          `connection context set: tenantId=${tenantId} userId=${userId}`
+        );
+      } else {
+        await client.query(
+          "SELECT set_config('nile.tenant_id', $1, false), set_config('nile.user_id', NULL, false)",
+          [tenantId]
+        );
+        this.debug(`connection context set: tenantId=${tenantId}`);
+      }
+    } finally {
+      client.removeListener?.('error', onError);
     }
 
     return client;
