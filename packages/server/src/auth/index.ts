@@ -72,9 +72,17 @@ export default class Auth {
       if (rawResponse) {
         return res;
       }
+      if (!res.ok) {
+        return undefined as T;
+      }
       try {
         const session = await res.clone().json();
-        if (Object.keys(session).length === 0) {
+        if (
+          !session ||
+          typeof session !== 'object' ||
+          Array.isArray(session) ||
+          Object.keys(session).length === 0
+        ) {
           return undefined as T;
         }
         return session as T;
