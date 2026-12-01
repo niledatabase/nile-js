@@ -1,19 +1,22 @@
-name: Publish @niledatabase packages to GitHub Packages
+name: Publish @niledatabase packages (stable)
 
 on:
   push:
     branches: [stable]
+
 env:
   BRANCH_NAME: stable
+
 jobs:
   build:
+    if: "!contains(github.event.head_commit.message, '[skip ci]')"
     runs-on: ubuntu-latest
     permissions:
       contents: write
       packages: write
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
           ref: ${{ env.BRANCH_NAME }}
@@ -21,41 +24,22 @@ jobs:
       - name: Enable Corepack before setting up Node
         run: corepack enable
 
-      # Setup .npmrc file to publish to GitHub Packages
       - name: Setup Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
-          node-version: "20.x"
-          # registry-url: 'https://npm.pkg.github.com'
-          # Defaults to the user or organization that owns the workflow file
-          # scope: '@niledatabase'
+          node-version: "24.x"
+          cache: "yarn"
+
       - name: Authenticate to npm
         run: |
-          echo "@niledatabase:wq:registry=https://registry.npmjs.org/" 
+          echo "@niledatabase:registry=https://registry.npmjs.org/" >> .npmrc
           echo "registry=https://registry.npmjs.org/" >> .npmrc
-          echo "//registry.npmjs.org/:_authToken=$NPM_TOKEN" >> .npmrc
+          echo "//registry.npmjs.org/:_authToken=${NPM_TOKEN}" >> .npmrc
           npm whoami
         env:
           NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
 
-      - name: Install @niledatabase/server
-        working-directory: packages/server
-        run: yarn install --immutable
-
-      - name: Install @niledatabase/react
-        working-directory: packages/react
-        run: yarn install --immutable
-
-      - name: Install @niledatabase/client
-        working-directory: packages/client
-        run: yarn install --immutable
-
-      - name: Install @niledatabase/nextjs
-        working-directory: packages/nextjs
-        run: yarn install --immutable
-
-      - name: Install @niledatabase/elysia
-        working-directory: packages/elysia
+      - name: Install dependencies
         run: yarn install --immutable
 
       - name: Build @niledatabase/packages
@@ -65,29 +49,37 @@ jobs:
         run: |
           git config user.name "${{ github.actor }}"
           git config user.email "${{ github.actor }}@users.noreply.github.com"
-          npx lerna version --conventional-graduate --force-publish --conventional-commits --yes
+          npx lerna version --conventional-graduate --force-publish --conventional-commits --message "v%s [skip ci]" --yes
         env:
-          GITHUB_TOKEN: ${{ secrets.PAT }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Publish
+      - name: Publish to npm
         env:
           NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
-          GITHUB_TOKEN: ${{ secrets.PAT }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           npx lerna publish from-git --yes
 
-      - name: "Get Previous tag"
-        id: previoustag
-        uses: "WyriHaximus/github-action-get-previous-tag@v1"
+      - name: Update npmrc for GitHub Packages
+        run: |
+          rm -f .npmrc
+          echo "@niledatabase:registry=https://npm.pkg.github.com/" >> .npmrc
+          echo "//npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN}" >> .npmrc
         env:
-          GITHUB_TOKEN: ${{ secrets.PAT }}
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Create Release Notes
-        uses: actions/github-script@v6
-        with:
-          github-token: ${{ secrets.PAT }}
-          script: |
-            await github.request(`POST /repos/${{ github.repository }}/releases`, {
-              tag_name: "${{ steps.previoustag.outputs.tag }}",
-              generate_release_notes: true
-            });
+      - name: Publish to GitHub Packages
+        run: npx lerna publish from-git --yes --registry=https://npm.pkg.github.com/
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG=$(git describe --tags --exact-match HEAD)
+          gh release create "$TAG" --title "$TAG" --generate-notes
+
+      - name: Clean up npmrc
+        if: always()
+        run: rm -f .npmrc
