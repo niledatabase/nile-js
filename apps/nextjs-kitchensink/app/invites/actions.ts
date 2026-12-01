@@ -64,8 +64,8 @@ export async function removeUser(user: User) {
     throw new Error('Invalid user ID');
   }
 
-  await nile.withContext({ tenantId }, async ({ db }) => {
-    await db.query(
+  await nile.withContext({ tenantId }, async (ctxNile) => {
+    await ctxNile.query(
       'DELETE FROM users.tenant_users WHERE user_id = $1 AND tenant_id = $2',
       [user.id, tenantId]
     );
@@ -123,7 +123,6 @@ export async function setActiveTenant(tenantId: string) {
   );
   const cooks = await cookies();
   cooks.set('nile.tenant-id', verifiedTenantId, {
-    httpOnly: true,
     sameSite: 'lax',
     secure: process.env.NODE_ENV === 'production',
     path: '/',

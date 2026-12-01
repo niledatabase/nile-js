@@ -138,6 +138,7 @@ function mergeCookies(...cookieStrings: (string | null | undefined)[]) {
 //just makes typing faster
 type ExtensionRunOptions = {
   skipWithContext?: boolean;
+  skipTenantUserExtensions?: boolean;
 };
 
 export async function runExtensionContext(
@@ -151,9 +152,14 @@ export async function runExtensionContext(
     );
   }
 
-  await config?.extensionCtx?.runExtensions(
-    ExtensionState.withTenantId,
-    config
-  );
-  await config?.extensionCtx?.runExtensions(ExtensionState.withUserId, config);
+  if (!options?.skipTenantUserExtensions) {
+    await config?.extensionCtx?.runExtensions(
+      ExtensionState.withTenantId,
+      config
+    );
+    await config?.extensionCtx?.runExtensions(
+      ExtensionState.withUserId,
+      config
+    );
+  }
 }

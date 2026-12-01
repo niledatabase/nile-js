@@ -45,8 +45,8 @@ export default function POSTER(configRoutes: Routes, config: Config) {
         return new Response('Log payload too large', { status: 413 });
       }
       try {
-        const rawText = await req.clone().text();
-        if (rawText.length > MAX_LOG_BYTES) {
+        const rawText = await readBoundedText(req, MAX_LOG_BYTES);
+        if (rawText === null) {
           return new Response('Log payload too large', { status: 413 });
         }
         const sanitized = sanitizeLogString(rawText);
@@ -128,6 +128,39 @@ export default function POSTER(configRoutes: Routes, config: Config) {
     warn(`No POST routes matched ${req.url}`);
     return new Response(null, { status: 404 });
   };
+}
+
+async function readBoundedText(
+  req: Request,
+  maxBytes: number
+): Promise<string | null> {
+  if (req.bodyUsed || !req.body) {
+    return '';
+  }
+  const reader = req.body.getReader();
+  const decoder = new TextDecoder();
+  let totalBytes = 0;
+  let text = '';
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) {
+        break;
+      }
+      if (value) {
+        totalBytes += value.byteLength;
+        if (totalBytes > maxBytes) {
+          await reader.cancel().catch(() => undefined);
+          return null;
+        }
+        text += decoder.decode(value, { stream: true });
+      }
+    }
+    text += decoder.decode();
+    return text;
+  } finally {
+    reader.releaseLock();
+  }
 }
 
 function sanitizeLogString(input: string): string {

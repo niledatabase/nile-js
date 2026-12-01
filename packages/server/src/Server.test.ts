@@ -164,7 +164,13 @@ describe('Server', () => {
     expect(serverWithExtension.getContext().tenantId).toBe('env-tenant-id');
   });
 
-  it('skips extension withTenantId/withUserId inside noContext()', async () => {
+  it('preserves request headers via ext.withContext while skipping withTenantId/withUserId inside noContext()', async () => {
+    const withContextMock = jest.fn(async (c) => {
+      c.set({
+        headers: new Headers({ cookie: 'nile.session-token=tok-1' }),
+        tenantId: 'ext-tenant',
+      });
+    });
     const withTenantIdMock = jest.fn(() => 'ext-tenant');
     const withUserIdMock = jest.fn(() => 'ext-user');
 
@@ -173,6 +179,7 @@ describe('Server', () => {
       extensions: [
         () => ({
           id: 'ext',
+          withContext: withContextMock,
           withTenantId: withTenantIdMock,
           withUserId: withUserIdMock,
         }),
@@ -183,10 +190,67 @@ describe('Server', () => {
       return n.getContext();
     });
 
+    expect(result.headers.get('cookie')).toBe('nile.session-token=tok-1');
     expect(result.tenantId).toBeUndefined();
     expect(result.userId).toBeUndefined();
+    expect(withContextMock).toHaveBeenCalledTimes(1);
     expect(withTenantIdMock).not.toHaveBeenCalled();
     expect(withUserIdMock).not.toHaveBeenCalled();
+  });
+
+  it('honors returned imperative withContext/noContext handles even inside an active outer ALS callback', async () => {
+    const seenTenants: Array<string | null | undefined> = [];
+    mockGetConnection.mockImplementation((cfg?: Config) => {
+      const active = getActiveContext();
+      const useOwn =
+        Boolean(cfg?.isScoped) && (!active || cfg?.boundStore !== active);
+      const effectiveTenant = useOwn
+        ? cfg?.context.tenantId
+        : active?.tenantId ?? cfg?.context.tenantId;
+      seenTenants.push(effectiveTenant);
+      return {
+        query: jest.fn(async () => ({ rows: [{ tenant: effectiveTenant }] })),
+      } as unknown as typeof mockPool;
+    });
+
+    await server.withContext({ tenantId: TENANT_A }, async (nileA) => {
+      const scopedB = await server.withContext({ tenantId: TENANT_B });
+      const admin = await server.noContext();
+
+      expect(nileA.getContext().tenantId).toBe(TENANT_A);
+      expect(scopedB.getContext().tenantId).toBe(TENANT_B);
+      expect(admin.getContext().tenantId).toBeUndefined();
+
+      await nileA.query('SELECT 1');
+      await scopedB.query('SELECT 1');
+      await admin.query('SELECT 1');
+    });
+
+    expect(seenTenants).toEqual([TENANT_A, TENANT_B, undefined]);
+  });
+
+  it('does not re-run extensions for nested root withContext(overrides, fn) inside a hydrated ALS callback', async () => {
+    const withContextMock = jest.fn(async (c) => {
+      c.set({
+        tenantId: TENANT_A,
+        headers: new Headers({ cookie: 'session=ext' }),
+      });
+    });
+    const serverWithExtension = new Server({
+      ...config,
+      extensions: [() => ({ id: 'ext', withContext: withContextMock })],
+    });
+
+    const nestedCtx = await serverWithExtension.withContext(async () => {
+      return await serverWithExtension.withContext(
+        { userId: USER_A },
+        async (inner) => inner.getContext()
+      );
+    });
+
+    expect(withContextMock).toHaveBeenCalledTimes(1);
+    expect(nestedCtx.tenantId).toBe(TENANT_A);
+    expect(nestedCtx.userId).toBe(USER_A);
   });
 
   it('isolates concurrent withContext callbacks across tenants and users with interleaved awaits', async () => {

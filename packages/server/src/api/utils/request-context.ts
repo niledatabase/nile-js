@@ -98,15 +98,33 @@ export const ctx: CTX = {
 export type WithNileContextOptions = {
   overrides?: PartialContext;
   skipExtensions?: boolean;
+  skipTenantUserExtensions?: boolean;
   resetBase?: boolean;
   name?: string;
 };
+
+/**
+ * Returns true when `config` belongs to a scoped handle whose bound context
+ * must take precedence over any enclosing AsyncLocalStorage store (for example,
+ * an imperative `await nile.withContext(...)` or `await nile.noContext()` handle
+ * used inside another active `withContext` callback or request middleware).
+ */
+export function shouldUseOwnScopedContext(
+  config: Config,
+  activeStore?: Context
+): boolean {
+  return (
+    Boolean(config.isScoped) &&
+    (!activeStore || config.boundStore !== activeStore)
+  );
+}
 
 export async function resolveNileContext(
   config: Config,
   options: WithNileContextOptions = {}
 ): Promise<Context> {
   const active = storage.getStore();
+  const useOwnScoped = shouldUseOwnScopedContext(config, active);
 
   let base: Context;
   if (options.resetBase) {
@@ -115,22 +133,32 @@ export async function resolveNileContext(
       tenantId: undefined,
       userId: undefined,
     };
+  } else if (useOwnScoped) {
+    base = cloneContext(config.context);
   } else if (active) {
     base = cloneContext(active);
   } else {
     base = cloneContext(config.context);
   }
 
+  const alreadyHydratedActive =
+    !options.resetBase &&
+    !useOwnScoped &&
+    Boolean(active && hydratedStores.has(active));
+
   const shouldRunExtensions =
     !options.skipExtensions &&
     !config.skipDefaultExtensions &&
+    !alreadyHydratedActive &&
     Boolean(config.extensions?.length) &&
     Boolean(config.extensionCtx);
 
   if (shouldRunExtensions) {
     let hydrated: Context | undefined;
     await ctx.run(base, async () => {
-      await runExtensionContext(config);
+      await runExtensionContext(config, {
+        skipTenantUserExtensions: options.skipTenantUserExtensions,
+      });
       hydrated = ctx.get();
     });
     if (hydrated) {
@@ -172,15 +200,18 @@ export async function withNileContext<T>(
     typeof nameOrOptions === 'string' ? { name: nameOrOptions } : nameOrOptions;
 
   const activeStore = storage.getStore();
+  const useOwnScoped = shouldUseOwnScopedContext(config, activeStore);
 
-  // If we're already inside an active ALS context and no explicit overrides/reset were given,
-  // hydrate extensions once on the active store (if not already hydrated) and execute directly
-  // inside that store so intra-request ctx.set() mutations stay visible within the request.
+  // If we're already inside an active ALS context that belongs to this handle/root
+  // and no explicit overrides/reset were given, hydrate extensions once on the active
+  // store and execute directly so intra-request ctx.set() mutations stay visible.
   if (
     activeStore &&
+    !useOwnScoped &&
     !options.overrides &&
     !options.resetBase &&
-    !options.skipExtensions
+    !options.skipExtensions &&
+    !options.skipTenantUserExtensions
   ) {
     if (!hydratedStores.has(activeStore)) {
       if (
@@ -198,13 +229,11 @@ export async function withNileContext<T>(
   const resolved = await resolveNileContext(config, options);
   hydratedStores.add(resolved);
 
-  // For imperative calls on a per-request scoped Server handle (outside a callback ALS),
-  // keep explicit auth/header updates scoped to that handle only — never mutating the root singleton.
+  // For imperative calls on a per-request scoped Server handle, keep explicit
+  // auth/header updates scoped to that handle only — never mutating the root singleton
+  // or an unrelated outer ALS store.
   const shouldSyncToScopedConfig =
-    !activeStore &&
-    Boolean(config.isScoped) &&
-    !options.overrides &&
-    !options.resetBase;
+    useOwnScoped && !options.overrides && !options.resetBase;
 
   return ctx.run(resolved, async () => {
     try {

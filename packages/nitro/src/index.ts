@@ -1,4 +1,4 @@
-import { AsyncLocalStorage } from 'async_hooks';
+import { AsyncLocalStorage } from 'node:async_hooks';
 
 import {
   EventHandlerRequest,
@@ -8,7 +8,12 @@ import {
   readRawBody,
   sendWebResponse,
 } from 'h3';
-import type { CTX, Extension, Server } from '@niledatabase/server';
+import {
+  ctx as serverCtx,
+  type CTX,
+  type Extension,
+  type Server,
+} from '@niledatabase/server';
 
 export type withNitro = Omit<Server, 'handlers'> & {
   handlers: (event: H3Event) => Promise<unknown>;
@@ -28,7 +33,15 @@ const STRIP_RESPONSE_HEADERS = new Set([
 const nitroEventStore = new AsyncLocalStorage<H3Event>();
 
 export function withNitroContext<T>(event: H3Event, fn: () => T): T {
-  return nitroEventStore.run(event, fn);
+  const params = event.context?.params as Record<string, string> | undefined;
+  return serverCtx.run(
+    {
+      headers: buildRequestHeaders(event),
+      tenantId: params?.tenantId,
+      userId: undefined,
+    },
+    () => nitroEventStore.run(event, fn)
+  );
 }
 
 function buildRequestHeaders(event: H3Event): Headers {
@@ -123,7 +136,7 @@ export const nitro: Extension = () => ({
 
           const request = new Request(url, requestInit);
 
-          const res = await nitroEventStore.run(event, () =>
+          const res = await withNitroContext(event, () =>
             baseHandlers[allowedMethod](request)
           );
 

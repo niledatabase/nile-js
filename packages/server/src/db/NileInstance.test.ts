@@ -1,3 +1,5 @@
+import { EventEmitter } from 'events';
+
 import pg from 'pg';
 
 import { Config } from '../utils/Config';
@@ -153,6 +155,35 @@ describe('nile instance', () => {
     );
     // Client was destroyed via error release
     expect(mockDone).toHaveBeenCalledWith(setConfigError);
+    await pool.end();
+  });
+
+  it('guards against unhandled pg.PoolClient error events emitted during set_config', async () => {
+    const config = makeConfig();
+    const pool = new PoolWithLogger(config.db, config.logger, {
+      tenantId: TENANT_UUID,
+    });
+
+    const emitterClient = Object.assign(new EventEmitter(), {
+      query: jest.fn(async () => {
+        const socketErr = new Error('Connection terminated unexpectedly');
+        emitterClient.emit('error', socketErr);
+        throw socketErr;
+      }),
+      release: jest.fn(),
+    }) as unknown as pg.PoolClient & EventEmitter;
+
+    jest
+      .spyOn(pg.Pool.prototype, 'connect')
+      .mockResolvedValue(emitterClient as never);
+
+    await expect(pool.connect()).rejects.toThrow(
+      'Connection terminated unexpectedly'
+    );
+    expect(emitterClient.release).toHaveBeenCalledWith(
+      expect.objectContaining({ message: 'Connection terminated unexpectedly' })
+    );
+    expect(emitterClient.listenerCount('error')).toBe(0);
     await pool.end();
   });
 });

@@ -252,4 +252,60 @@ describe('routing, URLs, and Config.paths (#1048)', () => {
       ])
     );
   });
+
+  it('rejects POST /api/users/{userId} with 404 and GET /api/tenants/not-a-uuid with 400', async () => {
+    global.fetch = jest.fn(async () => new Response('ok', { status: 200 }));
+
+    const config = makeConfig();
+    const routes = appRoutes();
+    const POST = POSTER(routes, config);
+    const GET = GETTER(routes, config);
+
+    const postUserItemRes = (await POST(
+      new Request(`http://localhost:3000/api/users/${USER_ID}`, {
+        method: 'POST',
+        body: JSON.stringify({ email: 'a@b.com' }),
+      })
+    )) as Response;
+    expect(postUserItemRes.status).toBe(404);
+
+    const invalidTenantRes = (await GET(
+      new Request('http://localhost:3000/api/tenants/not-a-uuid')
+    )) as Response;
+    expect(invalidTenantRes.status).toBe(400);
+    expect(global.fetch).not.toHaveBeenCalled();
+  });
+
+  it('enforces the 4 KiB /api/_log cap while streaming chunked bodies without Content-Length', async () => {
+    const config = new Config({
+      apiUrl: 'https://api.example.com/v2/databases/testdb',
+      user: 'u',
+      password: 'p',
+      databaseName: 'db',
+      debug: true,
+    });
+    const POST = POSTER(appRoutes(), config);
+
+    let chunksEmitted = 0;
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        chunksEmitted += 1;
+        controller.enqueue(new Uint8Array(2048).fill(65));
+        if (chunksEmitted >= 20) {
+          controller.close();
+        }
+      },
+    });
+
+    const req = new Request('http://localhost:3000/api/_log', {
+      method: 'POST',
+      body: stream,
+      duplex: 'half',
+    } as RequestInit);
+
+    const res = (await POST(req)) as Response;
+    expect(res.status).toBe(413);
+    // Stream aborted early once >4096 bytes were read, well before 20 chunks
+    expect(chunksEmitted).toBeLessThan(10);
+  });
 });

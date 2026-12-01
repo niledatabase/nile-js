@@ -30,8 +30,11 @@ export default async function route(request: Request, config: Config) {
   }
 }
 export function matches(configRoutes: Routes, request: Request): boolean {
+  if (matchRoutePattern(request.url, configRoutes[key])) {
+    return true;
+  }
   return (
-    matchRoutePattern(request.url, configRoutes[key]) ||
+    (request.method === 'GET' || request.method === 'PUT') &&
     matchRoutePattern(request.url, configRoutes.USER)
   );
 }
