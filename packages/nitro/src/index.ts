@@ -1,84 +1,146 @@
+import { AsyncLocalStorage } from 'async_hooks';
+
 import {
-  appendHeader,
   EventHandlerRequest,
+  getHeaders,
   getRequestURL,
   H3Event,
   readRawBody,
+  sendWebResponse,
 } from 'h3';
-import { Server } from '@niledatabase/server';
-import type { Extension } from '@niledatabase/server';
+import type { CTX, Extension, Server } from '@niledatabase/server';
 
 export type withNitro = Omit<Server, 'handlers'> & {
-  handlers: (event: H3Event) => Response;
+  handlers: (event: H3Event) => Promise<unknown>;
 };
 
-const convertHeader = ([key, value]: [
-  string,
-  string | string[] | undefined
-]) => [
-  key.toLowerCase(),
-  Array.isArray(value) ? value.join(', ') : String(value),
-];
+const ALLOWED_METHODS = new Set(['GET', 'POST', 'PUT', 'DELETE'] as const);
+type AllowedMethod = 'GET' | 'POST' | 'PUT' | 'DELETE';
+
+const METHODS_WITH_BODY = new Set<AllowedMethod>(['POST', 'PUT', 'DELETE']);
+const NULL_BODY_STATUSES = new Set([204, 205, 304]);
+const STRIP_RESPONSE_HEADERS = new Set([
+  'content-encoding',
+  'content-length',
+  'transfer-encoding',
+]);
+
+const nitroEventStore = new AsyncLocalStorage<H3Event>();
+
+export function withNitroContext<T>(event: H3Event, fn: () => T): T {
+  return nitroEventStore.run(event, fn);
+}
+
+function buildRequestHeaders(event: H3Event): Headers {
+  const headers = new Headers();
+  const rawHeaders = getHeaders(event);
+  if (!rawHeaders) {
+    return headers;
+  }
+  for (const [key, value] of Object.entries(rawHeaders)) {
+    if (value === undefined) {
+      continue;
+    }
+    const lower = key.toLowerCase();
+    if (lower === 'content-length' || lower === 'transfer-encoding') {
+      continue;
+    }
+    headers.set(lower, Array.isArray(value) ? value.join(', ') : String(value));
+  }
+  return headers;
+}
+
+function sanitizeResponse(res: Response): Response {
+  const headers = new Headers();
+  res.headers.forEach((value, key) => {
+    const lower = key.toLowerCase();
+    if (lower === 'set-cookie' || STRIP_RESPONSE_HEADERS.has(lower)) {
+      return;
+    }
+    headers.append(key, value);
+  });
+
+  const setCookies = res.headers.getSetCookie?.();
+  if (setCookies && setCookies.length > 0) {
+    for (const cookie of setCookies) {
+      headers.append('set-cookie', cookie);
+    }
+  } else {
+    const fallbackCookie = res.headers.get('set-cookie');
+    if (fallbackCookie) {
+      headers.append('set-cookie', fallbackCookie);
+    }
+  }
+
+  return new Response(NULL_BODY_STATUSES.has(res.status) ? null : res.body, {
+    status: res.status,
+    statusText: res.statusText,
+    headers,
+  });
+}
 
 export const nitro: Extension = () => ({
   id: 'nitro',
+  withContext: async (ctx: CTX) => {
+    const event = nitroEventStore.getStore();
+    if (!event) {
+      return;
+    }
+    const headers = buildRequestHeaders(event);
+    const params = event.context?.params as Record<string, string> | undefined;
+    ctx.set({
+      headers,
+      tenantId: params?.tenantId,
+    });
+  },
   replace: {
     handlers: (baseHandlers) => {
       return async (event: H3Event<EventHandlerRequest>) => {
         try {
+          const method = (event.method || 'GET').toUpperCase();
+          if (!ALLOWED_METHODS.has(method as AllowedMethod)) {
+            return sendWebResponse(
+              event,
+              new Response('Method Not Allowed', { status: 405 })
+            );
+          }
+
+          const allowedMethod = method as AllowedMethod;
           const url = getRequestURL(event);
-
-          const reqHeaders = event.node.req.headers;
-          const headers: HeadersInit = reqHeaders
-            ? Object.fromEntries(Object.entries(reqHeaders).map(convertHeader))
-            : {};
-
-          const method = event.node.req.method || 'GET';
-          const body = ['POST', 'PUT', 'PATCH'].includes(method)
-            ? await readRawBody(event)
-            : null;
+          const headers = buildRequestHeaders(event);
 
           const requestInit: RequestInit = {
-            method,
+            method: allowedMethod,
             headers,
           };
-          if (body) {
-            requestInit.body = body;
+
+          if (METHODS_WITH_BODY.has(allowedMethod)) {
+            const rawBody = await readRawBody(event, false);
+            if (rawBody !== undefined && rawBody.length > 0) {
+              requestInit.body = new Uint8Array(rawBody);
+            }
           }
+
           const request = new Request(url, requestInit);
 
-          const res = await baseHandlers[
-            request.method as 'GET' | 'POST' | 'PUT' | 'DELETE'
-          ](request);
+          const res = await nitroEventStore.run(event, () =>
+            baseHandlers[allowedMethod](request)
+          );
 
           if (res instanceof Response) {
-            res.headers.forEach((value, key) => {
-              if (key.toLowerCase() !== 'set-cookie') {
-                event.node.res.setHeader(key, value);
-              }
-            });
-
-            const setCookie = res.headers.getSetCookie?.();
-            if (setCookie && Array.isArray(setCookie)) {
-              for (const cookie of setCookie) {
-                appendHeader(event, 'Set-Cookie', cookie);
-              }
-            } else {
-              const cookie = res.headers.get('set-cookie');
-              if (cookie) {
-                appendHeader(event, 'Set-Cookie', cookie);
-              }
-            }
-
-            event.node.res.statusCode = res.status;
-
-            const responseBody = await res.json();
-            return responseBody;
+            return sendWebResponse(event, sanitizeResponse(res));
           }
+
+          return sendWebResponse(event, new Response(null, { status: 404 }));
         } catch (e) {
-          return {
-            message: e instanceof Error ? e.message : 'The request failed',
-          };
+          const message = e instanceof Error ? e.message : 'The request failed';
+          return sendWebResponse(
+            event,
+            new Response(JSON.stringify({ message }), {
+              status: 500,
+              headers: { 'content-type': 'application/json' },
+            })
+          );
         }
       };
     },
