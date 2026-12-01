@@ -2,6 +2,7 @@ import { AsyncLocalStorage } from 'async_hooks';
 import { IncomingHttpHeaders } from 'http';
 
 import {
+  CTX,
   ExtensionState,
   Server,
   Extension,
@@ -18,7 +19,28 @@ export function cleaner(val: string) {
   return val.replaceAll(/\{([^}]+)\}/g, ':$1');
 }
 
-const contextStore = new AsyncLocalStorage<Map<string, unknown>>();
+const HOP_BY_HOP_HEADERS = new Set([
+  'connection',
+  'keep-alive',
+  'proxy-authenticate',
+  'proxy-authorization',
+  'te',
+  'trailer',
+  'transfer-encoding',
+  'upgrade',
+  'content-length',
+]);
+
+const RESPONSE_STRIP_HEADERS = new Set([
+  'content-encoding',
+  'content-length',
+  'transfer-encoding',
+]);
+
+const METHODS_WITH_BODY = new Set(['POST', 'PUT', 'DELETE']);
+const NULL_BODY_STATUSES = new Set([204, 205, 304]);
+
+const contextStore = new AsyncLocalStorage<Map<string, PartialContext>>();
 
 const express = (
   app: Express
@@ -27,6 +49,17 @@ const express = (
 
   return () => ({
     id: 'express',
+
+    withContext: async (ctx: CTX) => {
+      const stored = contextStore.getStore()?.get('context');
+      if (stored) {
+        ctx.set({
+          headers: stored.headers ? new Headers(stored.headers) : new Headers(),
+          tenantId: stored.tenantId,
+          userId: stored.userId,
+        });
+      }
+    },
 
     onConfigure: (server: Server) => {
       instance = server;
@@ -45,46 +78,36 @@ const express = (
         debug('initializing express extension with middleware');
 
         app.use(
-          (req: ExpressRequest, res: ExpressResponse, next: NextFunction) => {
-            contextStore.run(new Map(), () => next());
+          (req: ExpressRequest, _res: ExpressResponse, next: NextFunction) => {
+            const store = new Map<string, PartialContext>();
+            store.set('context', {
+              tenantId: undefined,
+              userId: undefined,
+              headers: new Headers(normalizeHeaders(req.headers)),
+            });
+            contextStore.run(store, () => next());
           }
         );
-
-        const setRequestContext = (context: PartialContext) => {
-          contextStore.getStore()?.set('context', context);
-          instance.withContext(context);
-        };
 
         app.param(
           'tenantId',
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          (req: any, res: any, next: any, tenantId: string) => {
+          (req: any, _res: any, next: any, tenantId: string) => {
             debug(`tenantId param set: ${tenantId}`);
-            setRequestContext({
-              tenantId,
-              headers: new Headers(normalizeHeaders(req.headers)),
-            });
-            next();
-          }
-        );
-
-        app.use(
-          (req: ExpressRequest, res: ExpressResponse, next: NextFunction) => {
-            setRequestContext({
-              headers: new Headers(normalizeHeaders(req.headers)),
-            });
+            const store = contextStore.getStore();
+            if (store) {
+              const prev = store.get('context');
+              store.set('context', {
+                ...prev,
+                tenantId,
+                headers: new Headers(normalizeHeaders(req.headers)),
+              });
+            }
             next();
           }
         );
 
         debug('routes configured');
-        // We cast handlers to any because Server handlers are Fetch-based but we mount them on Express
-        // The Express extension assumes the Server handlers can handle the request or that
-        // they are replaced/wrapped. In the original implementation, this was just passed through.
-        // However, standard Nile handlers expect (req: Request). Express passes (req, res, next).
-        // If this works, it's because Nile handlers might be handling the args or ignoring extra args?
-        // Actually, the original code had 'server.handlers.GET' passed to 'app.get'.
-        // We will do the same.
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const handlers = instance.handlers as any;
         app.get(paths.get, handlers.GET);
@@ -97,29 +120,25 @@ const express = (
     onHandleRequest: async (
       params?: [ExpressRequest, ExpressResponse, NextFunction]
     ) => {
-      if (!instance) {
-        return;
-      }
-      const { error, debug } = instance.logger('[EXTENSION][express]');
-
-      if (!params) {
+      if (!instance || !params) {
         return;
       }
       const [req, res, next] = params;
+
+      // Internal server SDK calls pass a Fetch Request directly — bypass Express translation
+      if (req instanceof Request) {
+        return;
+      }
+
+      const { error, debug } = instance.logger('[EXTENSION][express]');
       debug('handling response');
 
       let reqUrl = '';
-      const method = req.method;
-      const init: RequestInit = { method, headers: new Headers() };
-      if (req instanceof Request) {
-        reqUrl = req.url;
-        init.headers = req.headers;
-      } else {
-        try {
-          reqUrl = req.protocol + '://' + req.get('host') + req.originalUrl;
-        } catch {
-          // handled later
-        }
+      const method = (req.method || 'GET').toUpperCase();
+      try {
+        reqUrl = `${req.protocol}://${req.get('host')}${req.originalUrl}`;
+      } catch {
+        // handled below
       }
 
       try {
@@ -128,20 +147,23 @@ const express = (
         throw new Error('Invalid URL — are you running Express?');
       }
 
-      if (req.headers?.cookie) {
-        (init.headers as Headers).set('cookie', req.headers.cookie);
-      }
+      const normalizedHeaders = normalizeHeaders(req.headers, true);
+      const requestHeaders = new Headers(normalizedHeaders);
+      const init: RequestInit = { method, headers: requestHeaders };
 
-      if (['POST', 'PUT'].includes(method) && req.body) {
-        init.body = JSON.stringify(req.body);
+      if (METHODS_WITH_BODY.has(method)) {
+        const body = await extractRequestBody(req, requestHeaders);
+        if (body !== undefined) {
+          init.body = body;
+        }
       }
 
       const proxyRequest = new Request(reqUrl, init);
-      debug(`[${method}] proxy: ${reqUrl} ${JSON.stringify(init)}`);
+      debug(`[${method}] proxy: ${reqUrl}`);
 
       let response: Response;
-      const context = {
-        headers: new Headers(req.headers as HeadersInit),
+      const context: PartialContext = {
+        headers: new Headers(normalizeHeaders(req.headers)),
         tenantId: req.params?.tenantId || undefined,
       };
       try {
@@ -152,42 +174,60 @@ const express = (
         });
       } catch (e) {
         error(e);
-        return next();
-      }
-
-      let body;
-      try {
-        body = await response.clone().json();
-      } catch {
-        body = await response.text();
-      }
-
-      const newHeaders: Record<string, string | string[]> = {};
-      response.headers.forEach((value, key) => {
-        if (
-          !['content-encoding', 'content-length', 'transfer-encoding'].includes(
-            key.toLowerCase()
-          )
-        ) {
-          if (newHeaders[key]) {
-            const prev = newHeaders[key];
-            newHeaders[key] = Array.isArray(prev)
-              ? [...prev, value]
-              : [prev, value];
-          } else {
-            newHeaders[key] = value;
-          }
+        if (typeof next === 'function') {
+          return next(e);
         }
-      });
+        throw e;
+      }
 
       if (!res) {
         return response;
       }
 
+      const newHeaders: Record<string, string | string[]> = {};
+      response.headers.forEach((value, key) => {
+        const lower = key.toLowerCase();
+        if (lower === 'set-cookie' || RESPONSE_STRIP_HEADERS.has(lower)) {
+          return;
+        }
+        if (newHeaders[key]) {
+          const prev = newHeaders[key];
+          newHeaders[key] = Array.isArray(prev)
+            ? [...prev, value]
+            : [prev, value];
+        } else {
+          newHeaders[key] = value;
+        }
+      });
+
+      const setCookies = response.headers.getSetCookie?.();
+      if (setCookies && setCookies.length > 0) {
+        newHeaders['set-cookie'] = setCookies;
+      } else {
+        const fallbackCookie = response.headers.get('set-cookie');
+        if (fallbackCookie) {
+          newHeaders['set-cookie'] = fallbackCookie;
+        }
+      }
+
       if (!res.headersSent) {
         debug('sending response');
         res.status(response.status).set(newHeaders);
-        typeof body === 'string' ? res.send(body) : res.json(body ?? {});
+        if (NULL_BODY_STATUSES.has(response.status)) {
+          if (typeof res.end === 'function') {
+            res.end();
+          } else {
+            res.send('');
+          }
+        } else {
+          let body: unknown;
+          try {
+            body = await response.clone().json();
+          } catch {
+            body = await response.text();
+          }
+          typeof body === 'string' ? res.send(body) : res.json(body ?? {});
+        }
       }
 
       return ExtensionState.onHandleRequest;
@@ -196,13 +236,76 @@ const express = (
 };
 export { express };
 
-function normalizeHeaders(headers: IncomingHttpHeaders): HeadersInit {
+async function extractRequestBody(
+  req: ExpressRequest,
+  headers: Headers
+): Promise<BodyInit | undefined> {
+  const { body } = req;
+
+  if (typeof body === 'string') {
+    return body;
+  }
+  if (Buffer.isBuffer(body)) {
+    return new Uint8Array(body);
+  }
+  if (body instanceof Uint8Array) {
+    return body;
+  }
+  if (body !== undefined && body !== null) {
+    const contentType = headers.get('content-type')?.toLowerCase() ?? '';
+    if (
+      contentType.includes('application/x-www-form-urlencoded') &&
+      typeof body === 'object'
+    ) {
+      const params = new URLSearchParams();
+      for (const [k, v] of Object.entries(body as Record<string, unknown>)) {
+        if (v !== undefined && v !== null) {
+          params.append(k, String(v));
+        }
+      }
+      return params.toString();
+    }
+    return JSON.stringify(body);
+  }
+
+  // Fallback when express.json() / express.urlencoded() was not mounted before Nile
+  if (
+    typeof req.on === 'function' &&
+    req.readable &&
+    !req.readableEnded &&
+    req.body === undefined
+  ) {
+    const chunks: Buffer[] = [];
+    for await (const chunk of req) {
+      chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+    }
+    if (chunks.length > 0) {
+      return new Uint8Array(Buffer.concat(chunks));
+    }
+  }
+
+  return undefined;
+}
+
+function normalizeHeaders(
+  headers?: IncomingHttpHeaders,
+  excludeHopByHop = false
+): Record<string, string> {
   const normalized: Record<string, string> = {};
+  if (!headers) {
+    return normalized;
+  }
   for (const [key, value] of Object.entries(headers)) {
+    if (value === undefined) {
+      continue;
+    }
+    if (excludeHopByHop && HOP_BY_HOP_HEADERS.has(key.toLowerCase())) {
+      continue;
+    }
     if (typeof value === 'string') {
       normalized[key] = value;
     } else if (Array.isArray(value)) {
-      normalized[key] = value.join(',');
+      normalized[key] = value.join(', ');
     }
   }
   return normalized;
