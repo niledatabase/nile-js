@@ -12,6 +12,7 @@ export type Routes = {
   ERROR: string;
   ME: string;
   USER_TENANTS: string;
+  USER: string;
   USERS: string;
   TENANTS: string;
   TENANT: string;

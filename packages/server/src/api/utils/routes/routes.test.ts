@@ -1,0 +1,255 @@
+import { Config } from '../../../utils/Config';
+import DELETER from '../../handlers/DELETE';
+import GETTER from '../../handlers/GET';
+import POSTER from '../../handlers/POST';
+import PUTTER from '../../handlers/PUT';
+import callbackRoute, { fetchCallback } from '../../routes/auth/callback';
+import { fetchTenants } from '../../routes/tenants';
+
+import { appRoutes, isUUID, matchRoutePattern, urlMatches } from './index';
+
+jest.mock('../auth', () => () => ({
+  id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+}));
+
+const TENANT_ID = '11111111-1111-4111-8111-111111111111';
+const USER_ID = '22222222-2222-4222-8222-222222222222';
+
+function makeConfig() {
+  return new Config({
+    apiUrl: 'https://api.example.com/v2/databases/testdb',
+    user: 'u',
+    password: 'p',
+    databaseName: 'db',
+  });
+}
+
+describe('routing, URLs, and Config.paths (#1048)', () => {
+  const originalFetch = global.fetch;
+
+  afterEach(() => {
+    global.fetch = originalFetch;
+    jest.restoreAllMocks();
+  });
+
+  it('enforces segment boundaries in urlMatches (no prefix collisions)', () => {
+    expect(urlMatches('http://localhost/api/me', '/api/me')).toBe(true);
+    expect(urlMatches('http://localhost/api/me/', '/api/me')).toBe(true);
+    expect(urlMatches('http://localhost/api/metrics', '/api/me')).toBe(false);
+    expect(
+      urlMatches('http://localhost/api/tenants-billing', '/api/tenants')
+    ).toBe(false);
+    expect(urlMatches('http://localhost/api/_login', '/api/_log')).toBe(false);
+  });
+
+  it('matches route patterns with trailing slashes and params', () => {
+    expect(
+      matchRoutePattern(
+        `http://localhost/api/tenants/${TENANT_ID}/users/${USER_ID}/`,
+        '/api/tenants/{tenantId}/users/{userId}'
+      )
+    ).toBe(true);
+    expect(
+      matchRoutePattern(
+        `http://localhost/api/tenants/${TENANT_ID}/users/${USER_ID}/link`,
+        '/api/tenants/{tenantId}/users/{userId}/link'
+      )
+    ).toBe(true);
+  });
+
+  it('validates UUID v1-v8 case-insensitively and rejects literal pipe character', () => {
+    expect(isUUID('11111111-1111-4111-8111-111111111111')).toBe(true);
+    expect(isUUID('11111111-1111-6111-8111-111111111111')).toBe(true);
+    expect(isUUID('11111111-1111-7111-9111-111111111111')).toBe(true);
+    expect(isUUID('11111111-1111-8111-a111-111111111111')).toBe(true);
+    expect(isUUID('ABCDEF12-3456-4789-ABCD-EF0123456789')).toBe(true);
+    expect(isUUID('11111111-1111-|111-8111-111111111111')).toBe(false);
+  });
+
+  it('does not duplicate query strings on OAuth GET callback, signin, or POST /api/users', async () => {
+    const calledUrls: string[] = [];
+    global.fetch = jest.fn(async (url: RequestInfo | URL) => {
+      calledUrls.push(String(url));
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    });
+
+    const config = makeConfig();
+    const routes = appRoutes();
+    const GET = GETTER(routes, config);
+    const POST = POSTER(routes, config);
+
+    await GET(
+      new Request(
+        'http://localhost:3000/api/auth/callback/google?code=abc&state=xyz'
+      )
+    );
+    await POST(
+      new Request(
+        'http://localhost:3000/api/auth/signin/google?callbackUrl=%2Fhome',
+        { method: 'POST', body: '{}' }
+      )
+    );
+    await POST(
+      new Request(
+        `http://localhost:3000/api/users?tenantId=${TENANT_ID}&newTenantName=acme`,
+        { method: 'POST', body: JSON.stringify({ email: 'a@b.com' }) }
+      )
+    );
+
+    expect(calledUrls[0]).toBe(
+      'https://api.example.com/v2/databases/testdb/auth/callback/google?code=abc&state=xyz'
+    );
+    expect(calledUrls[1]).toBe(
+      'https://api.example.com/v2/databases/testdb/auth/signin/google?callbackUrl=%2Fhome'
+    );
+    expect(calledUrls[2]).toBe(
+      `https://api.example.com/v2/databases/testdb/users?tenantId=${TENANT_ID}&newTenantName=acme`
+    );
+  });
+
+  it('routes DELETE /api/tenants/{tid}/users/{uid} to tenant user unlink (never deletes tenant)', async () => {
+    const calledUrls: string[] = [];
+    global.fetch = jest.fn(async (url: RequestInfo | URL) => {
+      calledUrls.push(String(url));
+      return new Response(null, { status: 204 });
+    });
+
+    const config = makeConfig();
+    const DELETE = DELETER(appRoutes(), config);
+
+    const res = (await DELETE(
+      new Request(
+        `http://localhost:3000/api/tenants/${TENANT_ID}/users/${USER_ID}`,
+        { method: 'DELETE' }
+      )
+    )) as Response;
+
+    expect(res.status).toBe(204);
+    expect(calledUrls).toEqual([
+      `https://api.example.com/v2/databases/testdb/tenants/${TENANT_ID}/users/${USER_ID}/link`,
+    ]);
+  });
+
+  it('wires PUT /api/users/{userId} and PUT /api/tenants/{tid}/users/{uid}', async () => {
+    const calledUrls: string[] = [];
+    global.fetch = jest.fn(async (url: RequestInfo | URL) => {
+      calledUrls.push(String(url));
+      return new Response(JSON.stringify({ id: USER_ID }), { status: 200 });
+    });
+
+    const config = makeConfig();
+    const PUT = PUTTER(appRoutes(), config);
+
+    const res1 = (await PUT(
+      new Request(`http://localhost:3000/api/users/${USER_ID}`, {
+        method: 'PUT',
+        body: JSON.stringify({ name: 'Ada' }),
+      })
+    )) as Response;
+    const res2 = (await PUT(
+      new Request(
+        `http://localhost:3000/api/tenants/${TENANT_ID}/users/${USER_ID}`,
+        { method: 'PUT', body: '{}' }
+      )
+    )) as Response;
+
+    expect(res1.status).toBe(200);
+    expect(res2.status).toBe(200);
+    expect(calledUrls).toEqual([
+      `https://api.example.com/v2/databases/testdb/users/${USER_ID}`,
+      `https://api.example.com/v2/databases/testdb/tenants/${TENANT_ID}/users/${USER_ID}/link`,
+    ]);
+  });
+
+  it('handles GET /api/tenants/{uuid} with query strings and trailing slashes', async () => {
+    const calledUrls: string[] = [];
+    global.fetch = jest.fn(async (url: RequestInfo | URL) => {
+      calledUrls.push(String(url));
+      return new Response(JSON.stringify({ id: TENANT_ID }), { status: 200 });
+    });
+
+    const config = makeConfig();
+    const GET = GETTER(appRoutes(), config);
+
+    await GET(
+      new Request(`http://localhost:3000/api/tenants/${TENANT_ID}?foo=1`)
+    );
+    await GET(new Request(`http://localhost:3000/api/tenants/${TENANT_ID}/`));
+
+    expect(calledUrls).toEqual([
+      `https://api.example.com/v2/databases/testdb/tenants/${TENANT_ID}?foo=1`,
+      `https://api.example.com/v2/databases/testdb/tenants/${TENANT_ID}`,
+    ]);
+  });
+
+  it('returns 502 (never 200 OK) when callback fetch fails, and dispatches correct HTTP method in fetchCallback & fetchTenants', async () => {
+    const config = makeConfig();
+    global.fetch = jest.fn().mockRejectedValue(new Error('network down'));
+
+    const errRes = await callbackRoute(
+      new Request('http://localhost:3000/api/auth/callback/google?code=1'),
+      config
+    );
+    expect(errRes.status).toBeGreaterThanOrEqual(500);
+
+    const getSpy = jest
+      .spyOn(config.handlers, 'GET')
+      .mockResolvedValue(new Response('ok'));
+    const postSpy = jest
+      .spyOn(config.handlers, 'POST')
+      .mockResolvedValue(new Response('ok'));
+
+    await fetchCallback(
+      config,
+      'google',
+      undefined,
+      new Request('http://localhost:3000/api/auth/callback/google?code=1'),
+      'GET'
+    );
+    expect(getSpy).toHaveBeenCalledTimes(1);
+    expect(postSpy).not.toHaveBeenCalled();
+
+    await fetchTenants(config, 'GET');
+    expect(getSpy).toHaveBeenCalledTimes(2);
+    expect(postSpy).not.toHaveBeenCalled();
+  });
+
+  it('registers all active routes in Config.paths', () => {
+    const config = makeConfig();
+    expect(config.paths.get).toEqual(
+      expect.arrayContaining([
+        '/api/auth/callback/{provider}',
+        '/api/auth/verify-email',
+        '/api/tenants/{tenantId}/invites',
+        '/api/tenants/{tenantId}/invite',
+        '/api/users',
+      ])
+    );
+    expect(config.paths.post).toEqual(
+      expect.arrayContaining([
+        '/api/auth/mfa',
+        '/api/auth/verify-email',
+        '/api/tenants/{tenantId}/invite',
+        '/api/_log',
+      ])
+    );
+    expect(config.paths.put).toEqual(
+      expect.arrayContaining([
+        '/api/me',
+        '/api/tenants/{tenantId}/invite',
+        '/api/auth/mfa',
+        '/api/tenants/{tenantId}/users/{userId}/link',
+        '/api/users/{userId}',
+      ])
+    );
+    expect(config.paths.put).not.toContain('/api/tenants/{tenantId}/users');
+    expect(config.paths.delete).toEqual(
+      expect.arrayContaining([
+        '/api/me',
+        '/api/tenants/{tenantId}/invite/{inviteId}',
+        '/api/auth/mfa',
+        '/api/tenants/{tenantId}/users/{userId}/link',
+      ])
+    );
+  });
+});

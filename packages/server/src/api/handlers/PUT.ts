@@ -1,8 +1,6 @@
 import tenants, { matches as matchesTenants } from '../routes/tenants';
+import users, { matches as matchesUsers } from '../routes/users';
 import me, { matches as matchesMe } from '../routes/me';
-import tenantUsers, {
-  matches as matchesTenantUsers,
-} from '../routes/tenants/[tenantId]/users';
 import tenantUser, {
   matches as matchesTenantUser,
 } from '../routes/tenants/[tenantId]/users/[userId]';
@@ -51,9 +49,10 @@ export default function PUTER(configRoutes: Routes, config: Config) {
       info('matches tenant user');
       return tenantUser(req, config);
     }
-    if (matchesTenantUsers(configRoutes, req)) {
-      info('matches tenant users');
-      return tenantUsers(req, config);
+
+    if (matchesUsers(configRoutes, req)) {
+      info('matches users');
+      return users(req, config);
     }
 
     if (matchesMe(configRoutes, req)) {

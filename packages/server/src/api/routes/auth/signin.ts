@@ -61,11 +61,6 @@ export default async function route(req: Request, config: Config) {
     url = `${proxyRoutes(config.apiUrl)[key]}/${encodeURIComponent(provider)}`;
   }
 
-  const passThroughUrl = new URL(req.url);
-  const params = new URLSearchParams(passThroughUrl.search);
-
-  url = `${url}${params.toString() !== '' ? `?${params.toString()}` : ''}`;
-
   const res = await request(url, { ...init, request: req }, config);
 
   return res;
