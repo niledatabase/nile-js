@@ -3,6 +3,12 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [5.3.2-alpha.1](https://github.com/niledatabase/nile-js/compare/v5.3.2-alpha.0...v5.3.2-alpha.1) (2026-12-01)
+
+### Bug Fixes
+
+- **server:** strip stale content-encoding headers on proxied responses ([d26cf35](https://github.com/niledatabase/nile-js/commit/d26cf35c8cf0b943d7eb7c2f4de53016798dd56a))
+
 ## [5.3.2-alpha.0](https://github.com/niledatabase/nile-js/compare/v5.3.1...v5.3.2-alpha.0) (2026-02-04)
 
 **Note:** Version bump only for package @niledatabase/express
