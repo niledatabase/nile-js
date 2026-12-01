@@ -7,11 +7,13 @@ export function ChallengeContent({
   payload,
   message,
   isEnrolled,
+  signInHref,
   onSuccess,
 }: {
   payload: MfaSetup;
   message?: string;
   isEnrolled?: boolean;
+  signInHref?: string;
   onSuccess?: (scope: 'setup' | 'challenge') => void;
 }) {
   return (
@@ -22,6 +24,7 @@ export function ChallengeContent({
         scope={payload.scope}
         method={payload.method}
         remove={isEnrolled}
+        signInHref={signInHref}
         onSuccess={onSuccess}
       />
     </div>
