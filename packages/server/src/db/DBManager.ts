@@ -3,7 +3,7 @@ import pg from 'pg';
 import { Config } from '../utils/Config';
 import { watchEvictPool } from '../utils/Event';
 import Logger from '../utils/Logger';
-import { ctx } from '../api/utils/request-context';
+import { getActiveContext } from '../api/utils/request-context';
 import { assertValidUUID } from '../utils/uuid';
 
 import NileDatabase from './NileInstance';
@@ -45,8 +45,9 @@ export default class DBManager {
 
   getConnection = (config: Config, noContext = false): pg.Pool => {
     const { info } = Logger(config)('[DBManager]');
+    const activeContext = noContext ? undefined : getActiveContext();
     const rawContext: { tenantId?: string | null; userId?: string | null } =
-      noContext ? {} : ctx.getLastUsed();
+      noContext ? {} : activeContext ?? config.context;
     const tenantId = assertValidUUID(rawContext.tenantId, 'tenantId');
     const userId = assertValidUUID(rawContext.userId, 'userId');
     const id = this.makeId(tenantId, userId);

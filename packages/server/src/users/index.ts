@@ -1,6 +1,5 @@
 import { fetchMe } from '../api/routes/me';
 import { Config } from '../utils/Config';
-import { updateHeaders } from '../utils/Event';
 import { fetchVerifyEmail } from '../api/routes/auth/verify-email';
 import getCsrf from '../auth/obtainCsrf';
 import { Loggable } from '../utils/Logger';
@@ -75,7 +74,7 @@ export default class Users {
         ctx.set({ userId });
       }
       const res = await fetchMe(this.#config, 'DELETE');
-      updateHeaders(new Headers());
+      ctx.set({ headers: null });
       return res;
     });
   }

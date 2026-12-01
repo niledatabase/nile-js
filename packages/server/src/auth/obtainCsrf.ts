@@ -1,5 +1,4 @@
 import { fetchCsrf } from '../api/routes/auth/csrf';
-import { updateHeaders } from '../utils/Event';
 import { Config } from '../utils/Config';
 import { ctx } from '../api/utils/request-context';
 
@@ -30,7 +29,6 @@ export default async function obtainCsrf<T = Response | { csrfToken: string }>(
         .join('; ');
       headers.set('cookie', cookie);
       ctx.set({ headers });
-      updateHeaders(headers);
     }
     if (!rawResponse) {
       return { csrfToken: token };
@@ -53,7 +51,6 @@ export default async function obtainCsrf<T = Response | { csrfToken: string }>(
     // we need to do it in both places in case its the very first time
     headers.set('cookie', cookie);
     ctx.set({ headers });
-    updateHeaders(new Headers({ cookie }));
   }
   if (rawResponse) {
     return res as T;
