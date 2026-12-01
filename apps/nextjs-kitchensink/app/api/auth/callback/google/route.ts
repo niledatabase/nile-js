@@ -43,14 +43,20 @@ export async function GET(req: NextRequest) {
 
 async function handleFailure(nile: Server, response: Response) {
   const signOutRes = await nile.auth.signOut();
-  // pass along the cookie invalidation headers, but also redirect
-  const newHeaders = new Headers(signOutRes.headers);
-  newHeaders.set('location', '/');
-
-  const ssoClearingHeaders = response?.headers.get('set-cookie');
-  if (ssoClearingHeaders) {
-    newHeaders.set('set-cookie', ssoClearingHeaders);
+  // pass along all cookie invalidation headers without clobbering signOutRes cookies
+  const newHeaders = new Headers();
+  signOutRes.headers.forEach((value, key) => {
+    if (key.toLowerCase() !== 'set-cookie') {
+      newHeaders.set(key, value);
+    }
+  });
+  for (const cookie of signOutRes.headers.getSetCookie()) {
+    newHeaders.append('set-cookie', cookie);
   }
+  for (const cookie of response?.headers.getSetCookie() ?? []) {
+    newHeaders.append('set-cookie', cookie);
+  }
+  newHeaders.set('location', '/');
 
   return new Response(null, {
     status: 302,

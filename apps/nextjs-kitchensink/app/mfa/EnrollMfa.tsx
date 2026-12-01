@@ -112,7 +112,7 @@ function MfaEnrollmentSection({
     [router]
   );
   useEffect(() => {
-    () => {
+    return () => {
       if (timer.current) {
         clearTimeout(timer.current);
       }

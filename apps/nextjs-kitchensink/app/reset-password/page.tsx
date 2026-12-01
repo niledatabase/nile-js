@@ -1,4 +1,4 @@
-import { nile } from '../google-manual/localizedNile';
+import { nile } from '../api/[...nile]/nile';
 
 import ResetPasswordClientSide from './client';
 import ResetPasswordServer from './server';

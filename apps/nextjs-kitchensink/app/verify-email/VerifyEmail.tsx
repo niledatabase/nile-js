@@ -31,7 +31,7 @@ export async function action() {
     callbackUrl: '/verify-email',
   });
 
-  if (res instanceof Response) {
+  if (res instanceof Response && !res.ok) {
     return { ok: false, message: await res.text() };
   }
 

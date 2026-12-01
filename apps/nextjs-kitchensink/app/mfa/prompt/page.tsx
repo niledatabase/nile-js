@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
-import { MultiFactorChallenge } from '@niledatabase/react';
+
+import MfaPromptChallenge from './MfaPromptChallenge';
 
 export const metadata: Metadata = {
   title: 'Verify MFA challenge',
@@ -56,7 +57,7 @@ export default async function MfaPromptPage({ searchParams }: PromptPageProps) {
           </p>
         </div>
         {scope && method ? (
-          <MultiFactorChallenge payload={{ token, scope, method }} />
+          <MfaPromptChallenge payload={{ token, scope, method }} />
         ) : (
           'Unable to verify, scope or method is missing'
         )}
