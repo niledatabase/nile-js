@@ -4,6 +4,7 @@ import { Config } from '../utils/Config';
 import { watchEvictPool } from '../utils/Event';
 import Logger from '../utils/Logger';
 import { ctx } from '../api/utils/request-context';
+import { assertValidUUID } from '../utils/uuid';
 
 import NileDatabase from './NileInstance';
 
@@ -44,7 +45,10 @@ export default class DBManager {
 
   getConnection = (config: Config, noContext = false): pg.Pool => {
     const { info } = Logger(config)('[DBManager]');
-    const { tenantId, userId } = noContext ? {} : ctx.getLastUsed();
+    const rawContext: { tenantId?: string | null; userId?: string | null } =
+      noContext ? {} : ctx.getLastUsed();
+    const tenantId = assertValidUUID(rawContext.tenantId, 'tenantId');
+    const userId = assertValidUUID(rawContext.userId, 'userId');
     const id = this.makeId(tenantId, userId);
 
     const existing = this.connections.get(id);
@@ -54,7 +58,10 @@ export default class DBManager {
       existing.startTimeout();
       return existing.pool;
     }
-    const newOne = new NileDatabase(config.db, config.logger, id);
+    const newOne = new NileDatabase(config.db, config.logger, id, {
+      tenantId,
+      userId,
+    });
     this.connections.set(id, newOne);
     info(`created new ${id}`);
     info(`# of instances: ${this.connections.size}`);
