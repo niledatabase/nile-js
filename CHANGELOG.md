@@ -3,6 +3,12 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [5.3.2-alpha.2](https://github.com/niledatabase/nile-js/compare/v5.3.2-alpha.1...v5.3.2-alpha.2) (2026-12-01)
+
+### Bug Fixes
+
+- **ci:** fix GitHub Packages publish and stable release workflow ([8e62957](https://github.com/niledatabase/nile-js/commit/8e629578628b676fa963ceb9d27decde854076c2))
+
 ## [5.3.2-alpha.1](https://github.com/niledatabase/nile-js/compare/v5.3.2-alpha.0...v5.3.2-alpha.1) (2026-12-01)
 
 ### Bug Fixes
