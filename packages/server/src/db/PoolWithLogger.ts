@@ -153,7 +153,18 @@ export class PoolWithLogger extends pg.Pool {
     if (this.userId) {
       log = `${log}[USER:${this.userId}]`;
     }
-    this.info(log, ...args);
+    const firstArg = args[0];
+    let querySummary = '[QueryStream]';
+    if (typeof firstArg === 'string') {
+      querySummary = firstArg;
+    } else if (
+      firstArg &&
+      typeof firstArg === 'object' &&
+      typeof firstArg.text === 'string'
+    ) {
+      querySummary = firstArg.text;
+    }
+    this.info(`${log} ${querySummary}`);
 
     // @ts-expect-error - overriding base class member
     return super.query(...args);

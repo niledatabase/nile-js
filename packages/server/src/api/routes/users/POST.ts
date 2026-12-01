@@ -1,6 +1,6 @@
 import { getTenantFromHttp } from '../../../utils/fetch';
 import request from '../../utils/request';
-import { apiRoutes } from '../../utils/routes';
+import { apiRoutes, isUUID } from '../../utils/routes';
 import { Config } from '../../../utils/Config';
 /**
  * @swagger
@@ -75,6 +75,9 @@ export async function POST(
   const tenantId = yurl.searchParams.get('tenantId');
   const newTenantName = yurl.searchParams.get('newTenantName');
   const tenant = tenantId ?? getTenantFromHttp(init.request.headers);
+  if (tenant && !isUUID(tenant)) {
+    return new Response('Invalid tenantId', { status: 400 });
+  }
 
   const url = apiRoutes(config.apiUrl).USERS({
     tenantId: tenant,

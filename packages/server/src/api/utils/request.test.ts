@@ -4,7 +4,9 @@ import { AddressInfo } from 'net';
 import zlib from 'zlib';
 
 import { Config } from '../../utils/Config';
+import { redactSensitiveData } from '../../utils/redact';
 
+import { ctx } from './request-context';
 import _request, { stripDecodedResponseHeaders } from './request';
 
 const originalFetch = global.fetch;
@@ -250,5 +252,118 @@ describe('request', () => {
   it('returns responses without encoding headers untouched', () => {
     const original = new Response(null, { status: 401 });
     expect(stripDecodedResponseHeaders(original)).toBe(original);
+  });
+
+  it('ignores spoofed client nile-origin header and derives origin safely', async () => {
+    global.fetch = jest.fn((_url, p) => {
+      return Promise.resolve({
+        ...p,
+        status: 200,
+      }) as unknown as Promise<Response>;
+    });
+    const req = new Request('https://app.example.com/api/auth/signin', {
+      headers: {
+        'nile-origin': 'https://attacker.evil',
+      },
+    });
+    const config = new Config();
+    const res = await _request(
+      'https://api.example.com/auth/signin',
+      { request: req },
+      config
+    );
+    expect(res.headers.get('nile-origin')).toBe('https://app.example.com');
+  });
+
+  it('parses multi-hop x-forwarded-proto safely and rejects invalid protocols', async () => {
+    global.fetch = jest.fn((_url, p) => {
+      return Promise.resolve({
+        ...p,
+        status: 200,
+      }) as unknown as Promise<Response>;
+    });
+    const req = new Request('http://internal/api/auth/session');
+    const config = new Config();
+
+    await ctx.run(
+      {
+        headers: new Headers({
+          host: 'app.example.com',
+          'x-forwarded-proto': 'https, http',
+        }),
+      },
+      async () => {
+        const res = await _request(
+          'https://api.example.com/auth/session',
+          { request: req },
+          config
+        );
+        expect(res.headers.get('nile-origin')).toBe('https://app.example.com');
+      }
+    );
+
+    await ctx.run(
+      {
+        headers: new Headers({
+          host: 'app.example.com',
+          'x-forwarded-proto': 'javascript',
+        }),
+      },
+      async () => {
+        const res = await _request(
+          'https://api.example.com/auth/session',
+          { request: req },
+          config
+        );
+        expect(res.headers.get('nile-origin')).toBe('http://app.example.com');
+      }
+    );
+  });
+
+  it('does not log raw upstream response bodies (e.g. MFA secrets)', async () => {
+    const infoMock = jest.fn();
+    global.fetch = jest.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({ method: 'authenticator', secret: 'TOP_SECRET_TOTP' }),
+        {
+          status: 200,
+        }
+      )
+    );
+    const config = new Config({
+      debug: true,
+      logger: () => ({
+        info: infoMock,
+        debug: jest.fn(),
+        warn: jest.fn(),
+        error: jest.fn(),
+        silly: jest.fn(),
+      }),
+    });
+    await _request(
+      'https://api.example.com/auth/mfa',
+      { request: new Request('http://localhost:3000/api/auth/mfa') },
+      config
+    );
+    expect(JSON.stringify(infoMock.mock.calls)).not.toContain(
+      'TOP_SECRET_TOTP'
+    );
+  });
+
+  it('redacts sensitive fields and handles circular objects safely', () => {
+    const obj: Record<string, unknown> = {
+      cookie: 'nile.session-token=secret',
+      authorization: 'Bearer xyz',
+      nested: { password: 'pw', safe: 'ok' },
+    };
+    obj.self = obj;
+    const redacted = redactSensitiveData(obj) as Record<string, unknown>;
+    expect(redacted.cookie).toBe('[REDACTED]');
+    expect(redacted.authorization).toBe('[REDACTED]');
+    expect((redacted.nested as Record<string, unknown>).password).toBe(
+      '[REDACTED]'
+    );
+    expect((redacted.nested as Record<string, unknown>).safe).toBe('ok');
+    expect(redacted.self).toBe('[Circular]');
   });
 });

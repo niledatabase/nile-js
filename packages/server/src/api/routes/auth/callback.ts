@@ -1,4 +1,9 @@
-import { NileAuthRoutes, proxyRoutes, urlMatches } from '../../utils/routes';
+import {
+  isValidProviderSlug,
+  NileAuthRoutes,
+  proxyRoutes,
+  urlMatches,
+} from '../../utils/routes';
 import request from '../../utils/request';
 import { Routes } from '../../types';
 import { Config } from '../../../utils/Config';
@@ -9,13 +14,19 @@ const key = 'CALLBACK';
 
 export default async function route(req: Request, config: Config) {
   const { error } = config.logger(`[ROUTES][${key}]`);
-  const [provider] = new URL(req.url).pathname.split('/').reverse();
+  const [provider] = new URL(req.url).pathname
+    .replace(/\/+$/, '')
+    .split('/')
+    .reverse();
+  if (!provider || !isValidProviderSlug(provider)) {
+    return new Response('Invalid provider', { status: 400 });
+  }
   try {
     const passThroughUrl = new URL(req.url);
     const params = new URLSearchParams(passThroughUrl.search);
-    const url = `${proxyRoutes(config.apiUrl)[key]}/${provider}${
-      params.toString() !== '' ? `?${params.toString()}` : ''
-    }`;
+    const url = `${proxyRoutes(config.apiUrl)[key]}/${encodeURIComponent(
+      provider
+    )}${params.toString() !== '' ? `?${params.toString()}` : ''}`;
 
     const res = await request(
       url,

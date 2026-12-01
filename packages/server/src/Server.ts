@@ -23,6 +23,7 @@ import {
   withNileContext,
 } from './api/utils/request-context';
 import { getTenantId } from './utils/Config/envVars';
+import { redactSensitiveData } from './utils/redact';
 
 const SCOPED_INIT = Symbol('SCOPED_INIT');
 
@@ -342,7 +343,9 @@ export class Server {
       this.#config.context.headers.set(key, value);
     }
 
-    this.#config.logger('[handleHeaders]').debug(JSON.stringify(merged));
+    this.#config
+      .logger('[handleHeaders]')
+      .debug(JSON.stringify(redactSensitiveData(merged)));
   }
 }
 

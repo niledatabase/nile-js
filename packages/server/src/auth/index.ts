@@ -590,12 +590,11 @@ export default class Auth {
       }
       if (!token) {
         error('Unable to obtain auth token', {
-          authCookie,
-          signInRes,
+          status: signInRes?.status,
         });
         throw new Error('Server login failed');
       }
-      info('Server sign in successful', { authCookie });
+      info('Server sign in successful');
 
       // last thing to do is be sure the next call is up to date with good headers
       const setCookie = signInRes.headers.get('set-cookie');
@@ -613,7 +612,7 @@ export default class Auth {
         ctx.set({ headers: uHeaders });
       } else {
         error('Unable to set context after sign in', {
-          headers: signInRes.headers,
+          status: signInRes.status,
         });
       }
 

@@ -10,12 +10,15 @@ import GETTER from './GET';
 
 jest.mock('../utils/auth', () => () => 'a session, relax');
 
+const TEST_TENANT_ID = '11111111-1111-4111-8111-111111111111';
+const TEST_USER_ID = '22222222-2222-4222-8222-222222222222';
+
 describe('getter', () => {
   const apiGet = GETTER(
     appRoutes(),
     new Config({
       apiUrl: 'http://thenile.dev/v2/databases/testdb',
-      tenantId: '123',
+      tenantId: TEST_TENANT_ID,
     })
   );
   global.fetch = jest.fn();
@@ -42,7 +45,10 @@ describe('getter', () => {
             host: 'http://localhost:3000',
           }),
         };
-        const url = `http://localhost:3001/api${key}`;
+        const resolvedKey = key
+          .replace('{tenantId}', TEST_TENANT_ID)
+          .replace('{userId}', TEST_USER_ID);
+        const url = `http://localhost:3001/api${resolvedKey}`;
 
         (global.fetch as jest.Mock) = jest.fn((url, p) => {
           if (p) {

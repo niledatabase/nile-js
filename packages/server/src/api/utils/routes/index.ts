@@ -1,8 +1,15 @@
 import { Routes } from '../../types';
 import { Config } from '../../../utils/Config';
+import { isUUID as isValidUUID } from '../../../utils/uuid';
 
 const NILEDB_API_URL = process.env.NILEDB_API_URL;
 export const DEFAULT_PREFIX = '/api';
+
+const PROVIDER_SLUG_REGEX = /^[a-z0-9_-]+$/i;
+
+export function isValidProviderSlug(value: string | null | undefined): boolean {
+  return typeof value === 'string' && PROVIDER_SLUG_REGEX.test(value);
+}
 
 export enum DefaultNileAuthRoutes {
   SIGNUP = '/signup',
@@ -61,20 +68,27 @@ export const apiRoutes = (apiUrl: string) => ({
   ME: makeRestUrl(apiUrl, '/me'),
   USERS: (qp: { tenantId?: null | string; newTenantName?: null | string }) =>
     makeRestUrl(apiUrl, '/users', qp),
-  USER: (userId: string) => makeRestUrl(apiUrl, `/users/${userId}`),
+  USER: (userId: string) =>
+    makeRestUrl(apiUrl, `/users/${encodeURIComponent(userId)}`),
   TENANTS: makeRestUrl(apiUrl, '/tenants'),
-  TENANT: (tenantId: string) => makeRestUrl(apiUrl, `/tenants/${tenantId}`),
+  TENANT: (tenantId: string) =>
+    makeRestUrl(apiUrl, `/tenants/${encodeURIComponent(tenantId)}`),
   SIGNUP: makeRestUrl(apiUrl, '/signup'),
   TENANT_USERS: (tenantId: string) =>
-    makeRestUrl(apiUrl, `/tenants/${tenantId}/users`),
+    makeRestUrl(apiUrl, `/tenants/${encodeURIComponent(tenantId)}/users`),
   INVITES: (tenantId: string) =>
-    makeRestUrl(apiUrl, `/tenants/${tenantId}/invites`),
+    makeRestUrl(apiUrl, `/tenants/${encodeURIComponent(tenantId)}/invites`),
   INVITE: (tenantId: string) =>
-    makeRestUrl(apiUrl, `/tenants/${tenantId}/invite`),
+    makeRestUrl(apiUrl, `/tenants/${encodeURIComponent(tenantId)}/invite`),
   TENANT_USER: (tenantId: string, userId: string) =>
-    makeRestUrl(apiUrl, `/tenants/${tenantId}/users/${userId}`),
+    makeRestUrl(
+      apiUrl,
+      `/tenants/${encodeURIComponent(tenantId)}/users/${encodeURIComponent(
+        userId
+      )}`
+    ),
   USER_TENANTS: (userId: string) =>
-    makeRestUrl(apiUrl, `/users/${userId}/tenants`),
+    makeRestUrl(apiUrl, `/users/${encodeURIComponent(userId)}/tenants`),
 });
 type ApiRouteKeys = keyof typeof apiRoutes;
 export type ApiRoutePaths = (typeof apiRoutes)[ApiRouteKeys];
@@ -137,13 +151,6 @@ export function prefixAppRoute(config: Config) {
   return `${config.serverOrigin}${config.routePrefix}`;
 }
 
-export function isUUID(value: string | null | undefined) {
-  if (!value) {
-    return false;
-  }
-  // is any UUID
-  const regex =
-    /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5|7][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
-
-  return regex.test(value);
+export function isUUID(value: string | null | undefined): value is string {
+  return isValidUUID(value);
 }

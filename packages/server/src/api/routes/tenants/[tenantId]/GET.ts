@@ -1,4 +1,4 @@
-import { apiRoutes } from '../../../utils/routes';
+import { apiRoutes, isUUID } from '../../../utils/routes';
 import { Config } from '../../../../utils/Config';
 import request from '../../../utils/request';
 
@@ -42,10 +42,14 @@ export async function GET(
   log: (message: string | unknown, meta?: Record<string, unknown>) => void
 ) {
   const yurl = new URL(init.request.url);
-  const [tenantId] = yurl.pathname.split('/').reverse();
+  const [tenantId] = yurl.pathname.replace(/\/+$/, '').split('/').reverse();
   if (!tenantId) {
     log('[GET] No tenant id provided.');
     return new Response(null, { status: 404 });
+  }
+  if (!isUUID(tenantId)) {
+    log('[GET] Invalid tenant id provided.');
+    return new Response('Invalid tenantId', { status: 400 });
   }
 
   init.method = 'GET';

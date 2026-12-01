@@ -33,13 +33,27 @@ export default function POSTER(configRoutes: Routes, config: Config) {
       error('Proxy requests failed, a Request object was not passed.');
       return;
     }
-    // special case for logging client errors
+    // special case for logging client errors (debug-only, size-capped, sanitized)
     if (matchesLog(configRoutes, req)) {
+      if (!config.debug) {
+        return new Response(null, { status: 404 });
+      }
+      const MAX_LOG_BYTES = 4096;
+      const contentLength = Number(req.headers.get('content-length') ?? 0);
+      if (Number.isFinite(contentLength) && contentLength > MAX_LOG_BYTES) {
+        return new Response('Log payload too large', { status: 413 });
+      }
       try {
-        const json = await req.clone().json();
-        error(req.body && json);
+        const rawText = await req.clone().text();
+        if (rawText.length > MAX_LOG_BYTES) {
+          return new Response('Log payload too large', { status: 413 });
+        }
+        const sanitized = sanitizeLogString(rawText);
+        if (sanitized) {
+          error(sanitized);
+        }
       } catch {
-        error(await req.text());
+        // ignore unreadable/disturbed request bodies
       }
       return new Response(null, { status: 200 });
     }
@@ -108,4 +122,16 @@ export default function POSTER(configRoutes: Routes, config: Config) {
     warn(`No POST routes matched ${req.url}`);
     return new Response(null, { status: 404 });
   };
+}
+
+function sanitizeLogString(input: string): string {
+  // Strip ANSI CSI/OSC escape sequences and ASCII control characters (including CR/LF)
+  return (
+    input
+      // eslint-disable-next-line no-control-regex
+      .replace(/\x1b\[[0-9;]*[a-zA-Z]/g, '')
+      // eslint-disable-next-line no-control-regex
+      .replace(/[\r\n\x00-\x1f\x7f]/g, ' ')
+      .trim()
+  );
 }

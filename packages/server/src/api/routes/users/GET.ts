@@ -1,6 +1,6 @@
 import { getTenantFromHttp } from '../../../utils/fetch';
 import request from '../../utils/request';
-import { apiRoutes } from '../../utils/routes';
+import { apiRoutes, isUUID } from '../../utils/routes';
 import { Config } from '../../../utils/Config';
 
 /**
@@ -47,6 +47,10 @@ export async function GET(
   if (!tenant) {
     log('[GET] No tenant id provided.');
     return new Response(null, { status: 404 });
+  }
+  if (!isUUID(tenant)) {
+    log('[GET] Invalid tenant id provided.');
+    return new Response('Invalid tenantId', { status: 400 });
   }
   init.method = 'GET'; // for testing
   const url = apiRoutes(config.apiUrl).TENANT_USERS(tenant);

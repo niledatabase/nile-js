@@ -5,6 +5,10 @@ import { HEADER_ORIGIN, HEADER_SECURE_COOKIES } from '../../utils/constants';
 import DELETER from './DELETE';
 
 jest.mock('../utils/auth', () => () => 'a session, relax');
+const TEST_TENANT_ID = '11111111-1111-4111-8111-111111111111';
+const TEST_USER_ID = '22222222-2222-4222-8222-222222222222';
+const TEST_INVITE_ID = '33333333-3333-4333-8333-333333333333';
+
 describe('DELETER', () => {
   const apiGet = DELETER(
     appRoutes(),
@@ -17,11 +21,9 @@ describe('DELETER', () => {
   });
 
   [
-    DefaultNileAuthRoutes.TENANTS,
     DefaultNileAuthRoutes.TENANT,
-    DefaultNileAuthRoutes.TENANT_USER,
-    DefaultNileAuthRoutes.INVITE,
-    DefaultNileAuthRoutes.INVITES,
+    `${DefaultNileAuthRoutes.TENANT_USER}/link`,
+    `${DefaultNileAuthRoutes.INVITE}/{inviteId}`,
     DefaultNileAuthRoutes.ME,
   ].forEach((key) => {
     it(`matches ${key} `, async () => {
@@ -33,7 +35,11 @@ describe('DELETER', () => {
           host: 'http://localhost:3000',
         }),
       };
-      const url = `http://localhost:3001/api${key}`;
+      const resolvedKey = key
+        .replace('{tenantId}', TEST_TENANT_ID)
+        .replace('{userId}', TEST_USER_ID)
+        .replace('{inviteId}', TEST_INVITE_ID);
+      const url = `http://localhost:3001/api${resolvedKey}`;
 
       //@ts-expect-error - fetch
       global.fetch = jest.fn((url, p) => {
