@@ -1,10 +1,6 @@
 'use client';
 import React, { useCallback, useEffect, useState } from 'react';
-import {
-  QueryClient,
-  QueryClientProvider,
-  useMutation,
-} from '@tanstack/react-query';
+import { QueryClient, useMutation } from '@tanstack/react-query';
 import { ArrowLeftRight, ChevronDown, Plus } from 'lucide-react';
 import { useForm } from 'react-hook-form';
 
@@ -36,20 +32,22 @@ import {
 } from '../../components/ui/dialog';
 import { Button } from '../../components/ui/button';
 import { cn, componentFetch, ComponentFetchProps } from '../../lib/utils';
+import {
+  QueryClientBoundary,
+  useQueryClientOrDefault,
+} from '../../lib/queryClient';
 
 import { useTenantId, useTenants } from './hooks';
 import { ComponentProps } from './types';
 
 export { useTenantId, useTenants } from './hooks';
 
-const queryClient = new QueryClient();
-
 export default function TenantSelector(props: ComponentProps) {
   const { client } = props ?? {};
   return (
-    <QueryClientProvider client={client ?? queryClient}>
+    <QueryClientBoundary client={client}>
       <SelectTenant {...props} />
-    </QueryClientProvider>
+    </QueryClientBoundary>
   );
 }
 
@@ -161,38 +159,43 @@ type CreateTenantProps = ComponentFetchProps & {
   onSuccess?: (res: Tenant) => void;
   onError?: (error: Error, data: AllowedAny) => void;
   baseUrl?: string;
+  client?: QueryClient;
 };
 type FormValues = { name: string };
 function CreateTenant(props: CreateTenantProps) {
   const [open, setOpen] = useState(false);
   const { trigger, beforeMutate, onSuccess, onError } = props;
+  const queryClient = useQueryClientOrDefault(props.client);
   const form = useForm<FormValues>({ defaultValues: { name: '' } });
-  const mutation = useMutation({
-    mutationFn: async (_data) => {
-      const possibleData = beforeMutate && beforeMutate(_data);
-      const data = possibleData ?? _data;
+  const mutation = useMutation(
+    {
+      mutationFn: async (_data) => {
+        const possibleData = beforeMutate && beforeMutate(_data);
+        const data = possibleData ?? _data;
 
-      const response = await componentFetch(
-        props?.fetchUrl ?? '/tenants',
-        {
-          method: 'POST',
-          body: JSON.stringify(data),
-        },
-        props
-      );
-      if (!response.ok) {
-        throw new Error('Failed to fetch tenants');
-      }
+        const response = await componentFetch(
+          props?.fetchUrl ?? '/tenants',
+          {
+            method: 'POST',
+            body: JSON.stringify(data),
+          },
+          props
+        );
+        if (!response.ok) {
+          throw new Error('Failed to fetch tenants');
+        }
 
-      return response.json();
+        return response.json();
+      },
+      onSuccess: async (data: AllowedAny) => {
+        setOpen(false);
+
+        onSuccess && onSuccess(data);
+      },
+      onError,
     },
-    onSuccess: async (data: AllowedAny) => {
-      setOpen(false);
-
-      onSuccess && onSuccess(data);
-    },
-    onError,
-  });
+    queryClient
+  );
   const onSubmit = useCallback(
     (data: FormValues) => {
       mutation.mutate(data);
