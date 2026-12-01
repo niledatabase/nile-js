@@ -1,6 +1,10 @@
 import { ctx } from '../../../../utils/request-context';
 import { Config } from '../../../../../utils/Config';
-import { DefaultNileAuthRoutes, isUUID } from '../../../../utils/routes';
+import {
+  DefaultNileAuthRoutes,
+  isUUID,
+  matchRoutePattern,
+} from '../../../../utils/routes';
 import { Routes } from '../../../../types';
 
 import { GET } from './GET';
@@ -17,10 +21,7 @@ export default async function route(request: Request, config: Config) {
 }
 
 export function matches(configRoutes: Routes, request: Request): boolean {
-  const url = new URL(request.url);
-  const [, tenantId] = url.pathname.split('/').reverse();
-  const route = configRoutes[key].replace('{tenantId}', tenantId);
-  return url.pathname.endsWith(route);
+  return matchRoutePattern(request.url, configRoutes[key]);
 }
 
 export async function fetchInvites(config: Config) {

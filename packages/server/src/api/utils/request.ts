@@ -141,7 +141,7 @@ export default async function request(
     }
   }
   params.headers = updatedHeaders;
-  const fullUrl = `${url}${requestUrl.search}`;
+  const fullUrl = mergeQueryParams(url, requestUrl.searchParams);
 
   if (config.debug) {
     // something going on with `fetch` in nextjs, possibly other places
@@ -199,6 +199,28 @@ export default async function request(
       'An unexpected (most likely configuration) problem has occurred',
       { status: 500 }
     );
+  }
+}
+
+function mergeQueryParams(
+  targetUrl: string,
+  incomingParams: URLSearchParams
+): string {
+  if (!incomingParams || Array.from(incomingParams.keys()).length === 0) {
+    return targetUrl;
+  }
+  try {
+    const parsed = new URL(targetUrl);
+    const existingKeys = new Set(parsed.searchParams.keys());
+    incomingParams.forEach((value, key) => {
+      if (!existingKeys.has(key)) {
+        parsed.searchParams.append(key, value);
+      }
+    });
+    return parsed.toString();
+  } catch {
+    const sep = targetUrl.includes('?') ? '&' : '?';
+    return `${targetUrl}${sep}${incomingParams.toString()}`;
   }
 }
 

@@ -1,7 +1,11 @@
 import { Config } from '../../../utils/Config';
 import { Routes } from '../../types';
 import auth from '../../utils/auth';
-import { urlMatches, DefaultNileAuthRoutes, isUUID } from '../../utils/routes';
+import {
+  DefaultNileAuthRoutes,
+  isUUID,
+  matchRoutePattern,
+} from '../../utils/routes';
 import { ctx } from '../../utils/request-context';
 
 import { GET } from './GET';
@@ -20,7 +24,10 @@ export default async function route(request: Request, config: Config) {
     info('401');
     return new Response(null, { status: 401 });
   }
-  const [possibleTenantId] = request.url.split('/').reverse();
+  const [possibleTenantId] = new URL(request.url).pathname
+    .replace(/\/+$/, '')
+    .split('/')
+    .reverse();
 
   switch (request.method) {
     case 'GET':
@@ -41,7 +48,10 @@ export default async function route(request: Request, config: Config) {
 }
 
 export function matches(configRoutes: Routes, request: Request): boolean {
-  return urlMatches(request.url, configRoutes[key]);
+  return (
+    matchRoutePattern(request.url, configRoutes[key]) ||
+    matchRoutePattern(request.url, configRoutes.TENANT)
+  );
 }
 
 export async function fetchTenants(
@@ -61,7 +71,7 @@ export async function fetchTenants(
   }
   const req = new Request(clientUrl, init);
 
-  return (await config.handlers.POST(req)) as Response;
+  return (await config.handlers[method](req)) as Response;
 }
 
 export async function fetchTenant(

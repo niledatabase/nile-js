@@ -22,11 +22,9 @@ export default async function route(req: Request, config: Config) {
     return new Response('Invalid provider', { status: 400 });
   }
   try {
-    const passThroughUrl = new URL(req.url);
-    const params = new URLSearchParams(passThroughUrl.search);
     const url = `${proxyRoutes(config.apiUrl)[key]}/${encodeURIComponent(
       provider
-    )}${params.toString() !== '' ? `?${params.toString()}` : ''}`;
+    )}`;
 
     const res = await request(
       url,
@@ -35,47 +33,56 @@ export default async function route(req: Request, config: Config) {
         method: req.method,
       },
       config
-    ).catch((e) => {
-      error('an error as occurred', e);
-    });
-    const location = res?.headers?.get('location');
+    );
+    if (!res) {
+      return new Response('Authentication callback failed.', { status: 502 });
+    }
+    const location = res.headers?.get('location');
     if (location) {
-      return new Response(res?.body, {
+      return new Response(res.body, {
         status: 302,
-        headers: res?.headers,
+        headers: res.headers,
       });
     }
 
-    return new Response(res?.body, {
-      status: res?.status,
-      headers: res?.headers,
+    return new Response(res.body, {
+      status: res.status ?? 502,
+      headers: res.headers,
     });
   } catch (e) {
-    error(e);
+    error('an error has occurred', {
+      message: e instanceof Error ? e.message : String(e),
+    });
+    return new Response('An unexpected error has occurred.', { status: 502 });
   }
-  return new Response('An unexpected error has occurred.', { status: 400 });
 }
 export function matches(configRoutes: Routes, request: Request): boolean {
   return urlMatches(request.url, configRoutes.CALLBACK);
 }
 
-// this is for the the credential provider, among other things
+// this is for the credential provider, among other things
 export async function fetchCallback(
   config: Config,
   provider: ProviderName,
   body?: string,
-  request?: Request,
+  incomingRequest?: Request,
   method: 'POST' | 'GET' = 'POST'
 ): Promise<Response> {
   const { headers } = ctx.get();
+  const query = incomingRequest
+    ? new URL(incomingRequest.url).searchParams.toString()
+    : '';
   const clientUrl = `${config.serverOrigin}${config.routePrefix}${
     NileAuthRoutes.CALLBACK
-  }/${provider}${request ? `?${new URL(request.url).searchParams}` : ''}`;
-  const req = new Request(clientUrl, {
+  }/${encodeURIComponent(provider)}${query ? `?${query}` : ''}`;
+  const init: RequestInit = {
     method,
     headers,
-    body,
-  });
+  };
+  if (method !== 'GET' && body !== undefined) {
+    init.body = body;
+  }
+  const req = new Request(clientUrl, init);
 
-  return (await config.handlers.POST(req)) as Response;
+  return (await config.handlers[method](req)) as Response;
 }

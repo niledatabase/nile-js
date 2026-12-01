@@ -51,6 +51,7 @@ export const appRoutes = (prefix = DEFAULT_PREFIX): Routes => ({
   VERIFY_EMAIL: `${prefix}${NileAuthRoutes.VERIFY_EMAIL}`,
   PASSWORD_RESET: `${prefix}${NileAuthRoutes.PASSWORD_RESET}`,
   ME: `${prefix}${DefaultNileAuthRoutes.ME}`,
+  USER: `${prefix}${DefaultNileAuthRoutes.USER}`,
   USERS: `${prefix}${DefaultNileAuthRoutes.USERS}`,
   USER_TENANTS: `${prefix}${DefaultNileAuthRoutes.USER_TENANTS}`,
   TENANTS: `${prefix}${DefaultNileAuthRoutes.TENANTS}`,
@@ -143,9 +144,49 @@ export function makeRestUrl(
   }`;
 }
 
-export function urlMatches(requestUrl: string, route: string) {
+function normalizePathname(pathname: string): string {
+  const trimmed = pathname.replace(/\/+$/, '');
+  return trimmed === '' ? '/' : trimmed;
+}
+
+export function urlMatches(requestUrl: string, route: string): boolean {
   const url = new URL(requestUrl);
-  return url.pathname.startsWith(route);
+  const path = normalizePathname(url.pathname);
+  const target = normalizePathname(route);
+  if (target === '/') {
+    return path === '/';
+  }
+  return path === target || path.startsWith(`${target}/`);
+}
+
+export function matchRoutePattern(
+  requestUrl: string,
+  pattern: string
+): boolean {
+  const url = new URL(requestUrl);
+  const pathSegments = normalizePathname(url.pathname)
+    .split('/')
+    .filter(Boolean);
+  const patternSegments = normalizePathname(pattern).split('/').filter(Boolean);
+
+  if (pathSegments.length !== patternSegments.length) {
+    return false;
+  }
+
+  for (let i = 0; i < patternSegments.length; i++) {
+    const expected = patternSegments[i];
+    const actual = pathSegments[i];
+    if (expected.startsWith('{') && expected.endsWith('}')) {
+      if (!actual) {
+        return false;
+      }
+      continue;
+    }
+    if (actual !== expected) {
+      return false;
+    }
+  }
+  return true;
 }
 export function prefixAppRoute(config: Config) {
   return `${config.serverOrigin}${config.routePrefix}`;

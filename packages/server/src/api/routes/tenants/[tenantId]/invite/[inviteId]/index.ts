@@ -1,4 +1,4 @@
-import { urlMatches } from '../../../../../utils/routes';
+import { matchRoutePattern } from '../../../../../utils/routes';
 import { Routes } from '../../../../../types';
 import { Config } from '../../../../../../utils/Config';
 
@@ -14,10 +14,5 @@ export default async function route(request: Request, config: Config) {
   }
 }
 export function matches(configRoutes: Routes, request: Request): boolean {
-  const url = new URL(request.url);
-  const [inviteId, , tenantId] = url.pathname.split('/').reverse();
-  const route = configRoutes[key]
-    .replace('{tenantId}', tenantId)
-    .replace('{inviteId}', inviteId);
-  return urlMatches(request.url, route);
+  return matchRoutePattern(request.url, `${configRoutes[key]}/{inviteId}`);
 }

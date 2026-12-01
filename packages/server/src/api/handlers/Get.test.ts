@@ -32,6 +32,7 @@ describe('getter', () => {
       (str: string) =>
         DefaultNileAuthRoutes.SIGNUP !== str &&
         DefaultNileAuthRoutes.TENANT_USER !== str &&
+        DefaultNileAuthRoutes.USER_TENANTS !== str &&
         NileAuthRoutes.MULTI_FACTOR !== str
     )
     .forEach((key) => {

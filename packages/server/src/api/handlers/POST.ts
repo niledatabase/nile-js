@@ -1,5 +1,6 @@
 import { matchesLog } from '../../utils/Logger';
 import tenants, { matches as matchesTenants } from '../routes/tenants';
+import users, { matches as matchesUsers } from '../routes/users';
 import signup, { matches as matchesSignup } from '../routes/signup';
 import tenantUsers, {
   matches as matchesTenantUsers,
@@ -76,6 +77,11 @@ export default function POSTER(configRoutes: Routes, config: Config) {
     if (matchesTenants(configRoutes, req)) {
       info('matches tenants');
       return tenants(req, config);
+    }
+
+    if (matchesUsers(configRoutes, req)) {
+      info('matches users');
+      return users(req, config);
     }
 
     if (authRoutes.matchSession(configRoutes, req)) {
