@@ -58,6 +58,20 @@ describe('Auth', () => {
       await expect(auth.getSession()).resolves.toBeUndefined();
     });
 
+    it('returns undefined for JSON null session', async () => {
+      (fetchSession as jest.Mock).mockResolvedValue(new Response('null'));
+      await expect(auth.getSession()).resolves.toBeUndefined();
+    });
+
+    it('returns undefined on non-2xx JSON error responses', async () => {
+      (fetchSession as jest.Mock).mockResolvedValue(
+        new Response(JSON.stringify({ errorCode: 'unauthorized' }), {
+          status: 401,
+        })
+      );
+      await expect(auth.getSession()).resolves.toBeUndefined();
+    });
+
     it('returns raw response on failure to parse', async () => {
       (fetchSession as jest.Mock).mockResolvedValue(new Response('broken'));
       const res = await auth.getSession();

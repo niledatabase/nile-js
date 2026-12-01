@@ -46,6 +46,19 @@ export type ActiveSession = {
     emailVerified: void | Date;
   };
 };
+
+function isValidSessionPayload(session: unknown): session is ActiveSession {
+  if (!session || typeof session !== 'object' || Array.isArray(session)) {
+    return false;
+  }
+  const record = session as Record<string, unknown>;
+  if (Object.keys(record).length === 0) {
+    return false;
+  }
+  const user = record.user as Record<string, unknown> | undefined;
+  return Boolean(record.id || record.sub || user?.id);
+}
+
 export default async function auth(
   req: Request,
   config: Config
@@ -55,21 +68,47 @@ export default async function auth(
 
   const sessionUrl = `${config.apiUrl}/auth/session`;
   info(`using session ${sessionUrl}`);
-  // handle the pass through with posts
-  req.headers.delete('content-length');
 
-  const res = await request(sessionUrl, { request: req }, config);
+  // Clone headers into a fresh GET Request without mutating incoming req.headers
+  // (which may be immutable on Edge/Workers/Next.js) or forwarding caller query params.
+  const clonedHeaders = new Headers(req.headers);
+  clonedHeaders.delete('content-length');
+  clonedHeaders.delete('content-type');
+
+  let sessionRequestUrl = `${config.serverOrigin}${config.routes.SESSION}`;
+  try {
+    const parsedReqUrl = new URL(req.url);
+    sessionRequestUrl = `${parsedReqUrl.origin}${config.routes.SESSION}`;
+  } catch {
+    // fall back to configured serverOrigin
+  }
+
+  const sessionReq = new Request(sessionRequestUrl, {
+    method: 'GET',
+    headers: clonedHeaders,
+  });
+
+  const res = await request(sessionUrl, { request: sessionReq }, config);
+  if (!res.ok) {
+    info(`session check returned HTTP ${res.status}`);
+    return undefined;
+  }
+
   const cloned = res.clone();
   try {
-    const session = await new Response(res.body).json();
-    if (Object.keys(session).length === 0) {
+    const session = await res.json();
+    if (!isValidSessionPayload(session)) {
       info('no session found');
       return undefined;
     }
     info('session active');
     return session;
   } catch {
-    error(cloned.text());
+    try {
+      error(await cloned.text());
+    } catch {
+      error('Failed to read session response body');
+    }
     return undefined;
   }
 }
