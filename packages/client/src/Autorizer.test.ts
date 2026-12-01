@@ -356,17 +356,96 @@ describe('Authorizer', () => {
     });
 
     it('should return cached session if valid and not expired', async () => {
-      const mockSession = { token: 'abc' };
+      const mockSession = { token: 'abc', user: { id: '1' } };
       authorizer.state.session = mockSession as any;
-      authorizer.state.lastSync = Date.now() + 10000;
+      authorizer.state.lastSync = Date.now();
 
       const result = await authorizer.getSession();
 
-      expect(result).toEqual({ loading: false });
+      expect(result).toEqual(mockSession);
+      expect(fetchMock).not.toHaveBeenCalled();
       expect(authorizer.status).toBe(null);
     });
 
-    it('should fetch session and sync state when not cached', async () => {
+    it('should refetch session once cache TTL has expired (no sec/ms freeze)', async () => {
+      const initialSession = { token: 'old', user: { id: '1' } };
+      const updatedSession = { token: 'new', user: { id: '1' } };
+      const nowSpy = jest.spyOn(Date, 'now');
+      nowSpy.mockReturnValue(1_700_000_000_000);
+
+      fetchMock.mockResolvedValueOnce({
+        ok: true,
+        clone: () => ({ ok: true }),
+        json: async () => initialSession,
+      });
+
+      const first = await authorizer.getSession();
+      expect(first).toEqual({ ...initialSession, loading: false });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+
+      // Within TTL: served from cache
+      nowSpy.mockReturnValue(1_700_000_002_000);
+      const cached = await authorizer.getSession();
+      expect(cached).toEqual(initialSession);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+
+      // Past TTL: refetches from server
+      nowSpy.mockReturnValue(1_700_000_010_000);
+      fetchMock.mockResolvedValueOnce({
+        ok: true,
+        clone: () => ({ ok: true }),
+        json: async () => updatedSession,
+      });
+      const refreshed = await authorizer.getSession();
+      expect(refreshed).toEqual({ ...updatedSession, loading: false });
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+
+      nowSpy.mockRestore();
+    });
+
+    it('should clear stale session and return null when server returns empty object', async () => {
+      authorizer.state.session = {
+        id: '1',
+        email: 'a@b.com',
+        expires: '2099-01-01',
+      } as any;
+      authorizer.state.lastSync = 0;
+
+      fetchMock.mockResolvedValueOnce({
+        ok: true,
+        clone: () => ({ ok: true }),
+        json: async () => ({}),
+      });
+
+      const result = await authorizer.getSession();
+
+      expect(result).toBeNull();
+      expect(authorizer.state.session).toBeNull();
+      expect(authorizer.state.loading).toBe(false);
+    });
+
+    it('should clear session and return null when server returns non-2xx error', async () => {
+      authorizer.state.session = {
+        id: '1',
+        email: 'a@b.com',
+        expires: '2099-01-01',
+      } as any;
+      authorizer.state.lastSync = 0;
+
+      fetchMock.mockResolvedValueOnce({
+        ok: false,
+        status: 401,
+        clone: () => ({ ok: false, text: async () => 'Unauthorized' }),
+      });
+
+      const result = await authorizer.getSession();
+
+      expect(result).toBeNull();
+      expect(authorizer.state.session).toBeNull();
+      expect(authorizer.state.loading).toBe(false);
+    });
+
+    it('should fetch session and update state without recursive sync when not cached', async () => {
       const mockSession = { token: 'abc', user: { id: '1' } };
       fetchMock.mockResolvedValueOnce({
         ok: true,
@@ -374,21 +453,56 @@ describe('Authorizer', () => {
         json: async () => mockSession,
       });
 
-      const syncSpy = jest.spyOn(authorizer, 'sync').mockResolvedValue();
+      const syncSpy = jest.spyOn(authorizer, 'sync');
 
       const result = await authorizer.getSession();
 
+      expect(fetchMock).toHaveBeenCalledTimes(1);
       expect(fetchMock).toHaveBeenCalledWith(
         `${authorizer.apiBaseUrl}/auth/session`,
         expect.any(Object)
       );
       expect(result).toEqual({ ...mockSession, loading: false });
       expect(authorizer.state.session).toEqual(mockSession);
-      expect(syncSpy).toHaveBeenCalledWith('storage');
+      expect(authorizer.state.lastSync).toBeGreaterThan(0);
+      expect(syncSpy).not.toHaveBeenCalled();
       expect(broadcast.post).toHaveBeenCalledWith({
         event: 'session',
         data: { trigger: 'getSession' },
       });
+    });
+
+    it('should refetch on cross-tab storage sync even when cache is fresh or signed out', async () => {
+      authorizer.state.session = null;
+      authorizer.state.lastSync = Date.now();
+
+      const signedInSession = {
+        id: 'u1',
+        email: 'user@example.com',
+        user: { id: 'u1', email: 'user@example.com' },
+      };
+      fetchMock.mockResolvedValueOnce({
+        ok: true,
+        clone: () => ({ ok: true }),
+        json: async () => signedInSession,
+      });
+
+      await authorizer.sync('storage');
+
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(authorizer.state.session).toEqual(signedInSession);
+      // Incoming storage sync should not re-broadcast and trigger cross-tab ping-pong
+      expect(broadcast.post).not.toHaveBeenCalled();
+    });
+
+    it('should reset status and loading when fetch throws', async () => {
+      fetchMock.mockRejectedValueOnce(new Error('network down'));
+
+      const result = await authorizer.getSession();
+
+      expect(result).toBeNull();
+      expect(authorizer.status).toBeNull();
+      expect(authorizer.state.loading).toBe(false);
     });
 
     it('should respect params like baseUrl and init', async () => {

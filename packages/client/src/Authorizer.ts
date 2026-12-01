@@ -7,6 +7,7 @@ import {
   Config,
   CtxOrReq,
   BuiltInProviderType,
+  JWT,
   RedirectableProviderType,
   ClientSafeProvider,
   SignInAuthorizationParams,
@@ -20,8 +21,10 @@ import {
   SignOutResponse,
 } from './types';
 import { logger, LoggerInstance } from './logger';
-import { broadcast, now } from './broadcast';
+import { broadcast } from './broadcast';
 import { createObservableObject } from './observable';
+
+const SESSION_CACHE_TTL_MS = 5_000;
 
 export type GetSessionParams = CtxOrReq & {
   event?: 'storage' | 'timer' | 'hidden' | string;
@@ -43,6 +46,7 @@ enum State {
 export default class Authorizer {
   state: AuthState;
   #logger: LoggerInstance;
+  #inFlightSession: Promise<NonErrorSession | null> | null = null;
   requestInit?: RequestInit;
   addListener: (cb: Listener) => void;
   removeListener: (cb: Listener) => void;
@@ -54,7 +58,7 @@ export default class Authorizer {
           basePath: parseUrl(config?.basePath).path,
           baseUrl: parseUrl(config?.baseUrl).origin,
           lastSync: 0,
-          getSession: () => undefined,
+          getSession: (...args: any[]) => this.getSession(...args),
           session: undefined,
           loading: true,
         },
@@ -68,20 +72,54 @@ export default class Authorizer {
     this.status = null;
   }
 
+  #isSessionCacheFresh(): boolean {
+    return (
+      this.state.lastSync > 0 &&
+      Date.now() - this.state.lastSync < SESSION_CACHE_TTL_MS
+    );
+  }
+
+  #normalizeSessionResponse(session: unknown): ActiveSession | JWT | null {
+    if (!session || typeof session !== 'object' || Array.isArray(session)) {
+      return null;
+    }
+    const record = session as Record<string, unknown>;
+    if (Object.keys(record).length === 0) {
+      return null;
+    }
+    // Reject synthesized error-redirect objects from #fetchData on non-2xx responses
+    if (
+      typeof record.url === 'string' &&
+      !('user' in record) &&
+      !('id' in record) &&
+      !('sub' in record) &&
+      !('email' in record) &&
+      !('token' in record)
+    ) {
+      return null;
+    }
+    return session as ActiveSession | JWT;
+  }
+
   async sync(
     event?: 'storage' | 'timer' | 'hidden' | 'poll' | 'visibilitychange'
   ) {
     try {
-      const storageEvent = event === 'storage';
-      if (storageEvent || !this.state.session) {
-        this.state.getSession = this.getSession.bind(this);
-        this.state.lastSync = now();
-      }
-      if (!event || this.state.session == null || now() < this.state.lastSync) {
+      this.state.getSession = this.getSession.bind(this);
+      if (!event) {
         return;
       }
-      this.state.lastSync = Date.now();
-      this.state.session = await this.getSession();
+
+      if (event === 'storage') {
+        await this.getSession({ event: 'storage', broadcast: false });
+        return;
+      }
+
+      if (event === 'visibilitychange' && this.#isSessionCacheFresh()) {
+        return;
+      }
+
+      await this.getSession({ event, broadcast: false });
     } catch (error) {
       this.#logger.error('CLIENT_SESSION_ERROR', error as Error);
     }
@@ -130,7 +168,7 @@ export default class Authorizer {
     const hasInitialSession = session !== undefined;
 
     this.state.loading = !hasInitialSession;
-    this.state.lastSync = hasInitialSession ? now() : 0;
+    this.state.lastSync = hasInitialSession ? Date.now() : 0;
     this.state.session = session;
 
     await this.sync(event);
@@ -281,47 +319,79 @@ export default class Authorizer {
 
   async getSession(params?: GetSessionParams): Promise<NonErrorSession> {
     if (this.status === State.SESSION) {
-      return;
+      return this.#inFlightSession ?? this.state.session ?? null;
     }
     this.status = State.SESSION;
-    if (params?.init) {
-      this.requestInit = params.init;
-    }
+    const run = async (): Promise<NonErrorSession> => {
+      try {
+        if (params?.init) {
+          this.requestInit = params.init;
+        }
 
-    if (params?.baseUrl) {
-      this.baseUrl = params.baseUrl;
-    }
+        if (params?.baseUrl) {
+          this.baseUrl = params.baseUrl;
+        }
 
-    if (this.state.session && now() < this.state.lastSync) {
-      this.status = null;
-      return this.state.session;
-    }
-    this.state.loading = true;
+        const forceFetch =
+          params?.event === 'storage' ||
+          params?.event === 'poll' ||
+          params?.event === 'timer';
 
-    const session = await this.#fetchData<NonErrorSession | undefined>(
-      `${this.apiBaseUrl}/auth/session`
-    );
+        if (!forceFetch && this.state.session && this.#isSessionCacheFresh()) {
+          return this.state.session;
+        }
+        this.state.loading = true;
 
-    broadcast.post({ event: 'session', data: { trigger: 'getSession' } });
-    this.status = null;
-    if (session) {
-      this.state.session = session;
-      await this.sync('storage');
-      return { ...session, loading: this.state.loading };
-    }
-    return { loading: this.state.loading } as NonErrorSession;
+        const session = await this.#fetchData<NonErrorSession | undefined>(
+          `${this.apiBaseUrl}/auth/session`
+        );
+
+        const nextSession = this.#normalizeSessionResponse(session);
+        this.state.session = nextSession;
+        this.state.lastSync = Date.now();
+        this.state.loading = false;
+
+        if (params?.broadcast !== false) {
+          broadcast.post({ event: 'session', data: { trigger: 'getSession' } });
+        }
+
+        if (nextSession) {
+          return { ...nextSession, loading: this.state.loading };
+        }
+        return null;
+      } finally {
+        this.status = null;
+        this.#inFlightSession = null;
+        if (this.state.loading) {
+          this.state.loading = false;
+        }
+      }
+    };
+
+    const promise = run();
+    this.#inFlightSession = promise;
+    return promise;
   }
 
   async refreshSession() {
     this.state.loading = true;
-    const session = await this.#fetchData<NonErrorSession | undefined>(
-      `${this.apiBaseUrl}/auth/session`
-    );
+    try {
+      const session = await this.#fetchData<NonErrorSession | undefined>(
+        `${this.apiBaseUrl}/auth/session`
+      );
 
-    broadcast.post({ event: 'session', data: { trigger: 'getSession' } });
-    this.state.session = session;
-    await this.sync('storage');
-    return session;
+      const nextSession = this.#normalizeSessionResponse(session);
+      this.state.session = nextSession;
+      this.state.lastSync = Date.now();
+      this.state.loading = false;
+
+      broadcast.post({ event: 'session', data: { trigger: 'getSession' } });
+      return nextSession;
+    } finally {
+      if (this.state.loading) {
+        this.state.loading = false;
+      }
+    }
   }
   async signOut<R extends boolean = true>(
     options?: SignOutParams<R> & {
@@ -383,7 +453,7 @@ export default class Authorizer {
       return undefined as R extends true ? undefined : SignOutResponse;
     }
 
-    await this.state.getSession({ event: 'storage' });
+    await this.getSession({ event: 'storage', broadcast: false });
 
     return res?.data as R extends true ? undefined : SignOutResponse;
   }
@@ -595,7 +665,7 @@ export default class Authorizer {
 
     if (!error) {
       if (data) {
-        await this.initialize({ event: 'storage' });
+        await this.initialize();
         await this.getSession({ event: 'storage' });
       }
       if (this.requestInit?.credentials) {
