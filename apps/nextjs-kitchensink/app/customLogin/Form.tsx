@@ -22,8 +22,8 @@ import { Input } from '@/components/ui/input';
 export default function CustomLoginForm() {
   const form = useForm({
     defaultValues: {
-      email: 'guy@guy.com',
-      password: 'guy@guy.com',
+      email: '',
+      password: '',
     },
   });
   const [state, formAction, pending] = useActionState<
@@ -42,12 +42,17 @@ export default function CustomLoginForm() {
             name="email"
             render={({ field }) => (
               <FormItem>
-                <FormLabel>Username</FormLabel>
+                <FormLabel>Email</FormLabel>
                 <FormControl>
-                  <Input placeholder="Email" {...field} />
+                  <Input
+                    placeholder="Email"
+                    type="email"
+                    autoComplete="email"
+                    {...field}
+                  />
                 </FormControl>
                 <FormDescription>
-                  This is your public display name.
+                  Enter the email address for your account.
                 </FormDescription>
                 <FormMessage />
               </FormItem>
@@ -58,13 +63,16 @@ export default function CustomLoginForm() {
             name="password"
             render={({ field }) => (
               <FormItem>
-                <FormLabel>Username</FormLabel>
+                <FormLabel>Password</FormLabel>
                 <FormControl>
-                  <Input placeholder="Password" type="password" {...field} />
+                  <Input
+                    placeholder="Password"
+                    type="password"
+                    autoComplete="current-password"
+                    {...field}
+                  />
                 </FormControl>
-                <FormDescription>
-                  This is your public display name.
-                </FormDescription>
+                <FormDescription>Enter your account password.</FormDescription>
                 <FormMessage />
               </FormItem>
             )}

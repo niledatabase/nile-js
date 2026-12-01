@@ -87,8 +87,8 @@ const columns: ColumnDef<Todo>[] = [
     header: 'Title',
   },
   {
-    accessorKey: 'Complete',
-    header: 'complete',
+    accessorKey: 'complete',
+    header: 'Complete',
   },
   {
     accessorKey: 'id',

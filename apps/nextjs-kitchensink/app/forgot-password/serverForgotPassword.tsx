@@ -14,10 +14,16 @@ export default async function ForgotPasswordServer() {
   ): Promise<ResetResponse> {
     'use server';
 
-    const email = formData.get('email') as string;
+    const email = formData.get('email');
+    if (typeof email !== 'string' || !email.trim()) {
+      return { ok: false, message: 'Email is required' };
+    }
+    const trimmedEmail = email.trim();
     const response = await nile.auth.forgotPassword({
-      email,
-      callbackUrl: `/reset-password/reset?email=${email}`,
+      email: trimmedEmail,
+      callbackUrl: `/reset-password/reset?email=${encodeURIComponent(
+        trimmedEmail
+      )}`,
     });
 
     if (response.ok) {
