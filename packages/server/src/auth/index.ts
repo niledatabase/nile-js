@@ -11,7 +11,6 @@ import { ctx, withNileContext } from '../api/utils/request-context';
 import { NileAuthRoutes } from '../api/utils/routes';
 import { User } from '../users/types';
 import { Config } from '../utils/Config';
-import { updateHeaders, updateTenantId } from '../utils/Event';
 import { Loggable } from '../utils/Logger';
 
 import obtainCsrf from './obtainCsrf';
@@ -152,7 +151,6 @@ export default class Auth {
         });
         const res = await fetchSignOut(this.#config, body);
 
-        updateHeaders(new Headers({}));
         ctx.set({ headers: null });
 
         return res;
@@ -240,10 +238,6 @@ export default class Auth {
           .join('; ');
         headers.set('cookie', cookie);
         ctx.set({ headers });
-        // this will globally set headers for everyone, so how
-        // do you make it so you can chain these together? or at least
-        // call them sequentially safely? you gotta use the `withContext` callback
-        updateHeaders(headers);
         if (rawResponse) {
           return res as T;
         }
@@ -252,7 +246,7 @@ export default class Auth {
           if (json && typeof json === 'object' && 'tenants' in json) {
             const tenantId = (json as unknown as User).tenants[0];
             if (tenantId) {
-              updateTenantId(tenantId);
+              ctx.set({ tenantId });
             }
           }
           return json;
@@ -426,7 +420,8 @@ export default class Auth {
         cookie?.filter((c) => !c.includes('nile.session')) ?? [];
       cleaned.push(String(parseToken(res.headers)));
       const updatedHeaders = new Headers({ cookie: cleaned.join('; ') });
-      updateHeaders(updatedHeaders);
+      ctx.set({ headers: null });
+      ctx.set({ headers: updatedHeaders });
 
       return res;
     });
@@ -606,7 +601,7 @@ export default class Auth {
           .filter(Boolean)
           .join('; ');
         const uHeaders = new Headers({ cookie });
-        updateHeaders(uHeaders);
+        ctx.set({ headers: null });
         ctx.set({ headers: uHeaders });
       } else {
         error('Unable to set context after sign in', {

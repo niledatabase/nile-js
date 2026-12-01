@@ -49,6 +49,10 @@ export class Config {
   extensions?: Extension[];
   logger: LogReturn;
   context: PartialContext;
+  /** @internal True for lightweight per-request scoped Server handles */
+  isScoped?: boolean;
+  /** @internal True once a scoped handle has already hydrated extensions */
+  skipDefaultExtensions?: boolean;
 
   /**
    * The nile-auth url

@@ -5,7 +5,6 @@ import { fetchProviders } from '../api/routes/auth/providers';
 import { fetchSession } from '../api/routes/auth/session';
 import { fetchSignOut } from '../api/routes/auth/signout';
 import { fetchSignUp } from '../api/routes/signup';
-import { updateHeaders } from '../utils/Event';
 import { Config } from '../utils/Config';
 import { ctx } from '../api/utils/request-context';
 
@@ -16,7 +15,6 @@ jest.mock('../api/routes/auth/session');
 jest.mock('../api/routes/auth/signin');
 jest.mock('../api/routes/auth/signout');
 jest.mock('../api/routes/signup');
-jest.mock('../utils/Event');
 jest.mock('../utils/Logger', () => ({
   __esModule: true,
   default: jest.fn(() => () => ({
@@ -72,9 +70,14 @@ describe('Auth', () => {
       (fetchCsrf as jest.Mock).mockResolvedValue(
         new Response('{"csrfToken":"abc"}', { headers: mockHeaders })
       );
-      const result = await auth.getCsrf();
+      let updatedCookie: string | null = null;
+      const result = await ctx.run({}, async () => {
+        const res = await auth.getCsrf();
+        updatedCookie = ctx.get().headers.get('cookie');
+        return res;
+      });
       expect(result).toEqual({ csrfToken: 'abc' });
-      expect(updateHeaders).toHaveBeenCalled();
+      expect(updatedCookie).toContain('__Secure-nile.csrf-token=abc');
     });
 
     it('returns raw response if specified', async () => {
@@ -97,14 +100,17 @@ describe('Auth', () => {
         new Response('{"csrfToken":"newcsrf"}', { headers: csrfHeaders })
       );
 
-      const result = await authed.getCsrf();
+      let updatedCookie: string | null = null;
+      const result = await ctx.run({ headers: existingHeaders }, async () => {
+        const res = await authed.getCsrf();
+        updatedCookie = ctx.get().headers.get('cookie');
+        return res;
+      });
       expect(result).toEqual({ csrfToken: 'newcsrf' });
-      expect(ctx.getLastUsed().headers.get('cookie')).toContain(
+      expect(updatedCookie).toContain(
         '__Secure-nile.session-token=caller-token'
       );
-      expect(ctx.getLastUsed().headers.get('cookie')).toContain(
-        '__Secure-nile.csrf-token=newcsrf%7Csig'
-      );
+      expect(updatedCookie).toContain('__Secure-nile.csrf-token=newcsrf%7Csig');
     });
   });
 
@@ -119,7 +125,7 @@ describe('Auth', () => {
   });
 
   describe('signOut', () => {
-    it('calls getCsrf and fetchSignOut, clears headers', async () => {
+    it('calls getCsrf and fetchSignOut, clears headers in active context', async () => {
       (fetchCsrf as jest.Mock).mockResolvedValue(
         new Response('{"csrfToken":"abc"}')
       );
@@ -127,8 +133,15 @@ describe('Auth', () => {
         new Response('{"url":"/bye"}')
       );
 
-      await auth.signOut();
-      expect(ctx.getLastUsed().headers).toEqual(new Headers({}));
+      let headersAfterSignOut: Headers | undefined;
+      await ctx.run(
+        { headers: new Headers({ cookie: 'nile.session-token=old' }) },
+        async () => {
+          await auth.signOut();
+          headersAfterSignOut = ctx.get().headers;
+        }
+      );
+      expect(headersAfterSignOut?.get('cookie')).toBeNull();
     });
   });
 
@@ -189,21 +202,24 @@ describe('Auth', () => {
         });
       });
 
-      const result = await authed.signUp({
-        email: 'user2@b.com',
-        password: 'pass',
-        tenantId: 'tenant-1',
+      let headersAfterSignup: Headers | undefined;
+      const result = await ctx.run({ headers: callerHeaders }, async () => {
+        const res = await authed.signUp({
+          email: 'user2@b.com',
+          password: 'pass',
+          tenantId: 'tenant-1',
+        });
+        headersAfterSignup = ctx.get().headers;
+        return res;
       });
 
       expect(result).toEqual({ id: 'user2', tenants: ['tenant-1'] });
       expect(cookieDuringSignup).toContain('nile.session-token=caller-token');
       expect(cookieDuringSignup).toContain('nile.csrf-token=tok%7Csig');
-      expect(parseToken(ctx.getLastUsed().headers)).toBe(
+      expect(parseToken(headersAfterSignup)).toBe(
         'nile.session-token=new-user-token'
       );
-      expect(ctx.getLastUsed().headers.get('cookie')).not.toContain(
-        'caller-token'
-      );
+      expect(headersAfterSignup?.get('cookie')).not.toContain('caller-token');
     });
 
     it('clears prior session before signup when tenantId is not provided', async () => {
@@ -245,12 +261,19 @@ describe('Auth', () => {
         new Response('{"user":"ok"}', { headers: mockHeaders })
       );
 
-      const result = await auth.signIn('credentials', {
-        email: 'a@b.com',
-        password: '1234',
+      let headersAfterSignIn: Headers | undefined;
+      const result = await ctx.run({}, async () => {
+        const res = await auth.signIn('credentials', {
+          email: 'a@b.com',
+          password: '1234',
+        });
+        headersAfterSignIn = ctx.get().headers;
+        return res;
       });
       expect(result).toEqual({ user: 'ok' });
-      expect(updateHeaders).toHaveBeenCalled();
+      expect(parseToken(headersAfterSignIn)).toBe(
+        '__Secure-nile.session-token=token123'
+      );
     });
   });
 

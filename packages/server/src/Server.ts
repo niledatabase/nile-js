@@ -3,13 +3,11 @@ import pg, { Pool } from 'pg';
 import {
   Context,
   Extension,
-  ExtensionState,
   NileConfig,
   NileHandlers,
   PartialContext,
 } from './types';
 import { Config, ConfigurablePaths } from './utils/Config';
-import { watchHeaders, watchTenantId, watchUserId } from './utils/Event';
 import DbManager from './db';
 import Users from './users';
 import Tenants from './tenants';
@@ -18,11 +16,22 @@ import { HEADER_ORIGIN, HEADER_SECURE_COOKIES } from './utils/constants';
 import { handlersWithContext } from './api/handlers/withContext';
 import { buildExtensionConfig } from './api/utils/extensions';
 import {
+  cloneContext,
   ctx,
-  defaultContext,
+  getActiveContext,
+  resolveNileContext,
   withNileContext,
 } from './api/utils/request-context';
 import { getTenantId } from './utils/Config/envVars';
+
+const SCOPED_INIT = Symbol('SCOPED_INIT');
+
+type ScopedInit = {
+  [SCOPED_INIT]: true;
+  config: Config;
+  handlers: NileHandlers;
+  manager: DbManager;
+};
 
 export class Server {
   users: Users;
@@ -32,34 +41,22 @@ export class Server {
   #handlers: NileHandlers;
   #manager: DbManager;
 
-  constructor(config?: NileConfig) {
+  constructor(config?: NileConfig);
+  constructor(config?: NileConfig | ScopedInit) {
+    if (config && SCOPED_INIT in config) {
+      this.#config = config.config;
+      this.#handlers = config.handlers;
+      this.#manager = config.manager;
+      this.#config.extensionCtx = buildExtensionConfig(this);
+      this.users = new Users(this.#config);
+      this.tenants = new Tenants(this.#config);
+      this.auth = new Auth(this.#config);
+      return;
+    }
+
     this.#config = new Config({
       ...config,
       extensionCtx: buildExtensionConfig(this),
-    });
-
-    // watch first, they may mutate first
-    // unsure if this is still useful, with `ctx` around
-    watchTenantId((tenantId) => {
-      if (tenantId !== this.#config.context.tenantId) {
-        this.#config.context.tenantId = String(tenantId);
-        this.#reset();
-      }
-    });
-
-    watchUserId((userId) => {
-      if (userId !== this.#config.context.userId) {
-        this.#config.context.userId = String(userId);
-        this.#reset();
-      }
-    });
-
-    watchHeaders((headers) => {
-      if (headers) {
-        // internally we can call this for sign in, among other things. Be sure the next request still works.
-        this.#config.context.headers = new Headers(headers);
-        this.#reset();
-      }
     });
 
     this.#handlers = {
@@ -67,7 +64,11 @@ export class Server {
       withContext: handlersWithContext(this.#config),
     };
 
-    this.#config.context.tenantId = getTenantId({ config: this.#config });
+    if (this.#config.context.tenantId === undefined) {
+      this.#config.context.tenantId = getTenantId({
+        config: { ...config, logger: this.#config.logger },
+      });
+    }
 
     this.#manager = new DbManager(this.#config);
 
@@ -112,7 +113,6 @@ export class Server {
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   query: Pool['query'] = (queryStream: any, values?: any) => {
-    this.#config.context = { ...this.getContext() };
     const pool = this.#manager.getConnection(this.#config);
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -194,19 +194,35 @@ export class Server {
     const fn = isFn ? (contextOrFn as AsyncCallback<this, T>) : maybeFn;
 
     const preserve =
-      'useLastContext' in context ? context.useLastContext : true;
+      'useLastContext' in context ? Boolean(context.useLastContext) : true;
 
-    let hydrated: Context | undefined;
-    if (preserve) {
-      hydrated = await this.#hydrateContextFromExtensions();
-      const base = hydrated ?? this.#config.context;
-      this.#config.context = { ...base, ...context };
-    } else {
-      this.#config.context = { ...defaultContext, ...context };
+    const explicitOverrides: PartialContext = {};
+    if ('headers' in context) explicitOverrides.headers = context.headers;
+    if ('tenantId' in context) explicitOverrides.tenantId = context.tenantId;
+    if ('userId' in context) explicitOverrides.userId = context.userId;
+
+    if (fn) {
+      return withNileContext(
+        this.#config,
+        async () => {
+          const scoped = this.#spawnScoped(ctx.get());
+          return fn(scoped);
+        },
+        {
+          overrides: explicitOverrides,
+          resetBase: !preserve,
+          skipExtensions: !preserve,
+          name: 'withContext',
+        }
+      );
     }
-    return withNileContext(this.#config, async () => {
-      return fn ? fn(this) : this;
+
+    const resolvedContext = await resolveNileContext(this.#config, {
+      overrides: explicitOverrides,
+      resetBase: !preserve,
+      skipExtensions: !preserve,
     });
+    return this.#spawnScoped(resolvedContext);
   }
 
   /**
@@ -216,35 +232,66 @@ export class Server {
   async noContext(): Promise<this>;
   async noContext<T>(fn: (sdk: this) => Promise<T>): Promise<T>;
   async noContext<T>(fn?: (sdk: this) => Promise<T>): Promise<T | this> {
-    this.#config.context.tenantId = undefined;
-    this.#config.context.userId = undefined;
+    const clearOverrides: PartialContext = {
+      tenantId: undefined,
+      userId: undefined,
+    };
 
-    return withNileContext(this.#config, async () => {
-      // there are some cases where you need to "override" stuff, and the extension context
-      // is going to keep adding it back. For instance, nextjs is always going to set a tenant_id from the cookie
-      // we need to honor the incoming config over the extension, else you can never just "call" things.
-      ctx.set({ userId: undefined, tenantId: undefined });
+    if (fn) {
+      return withNileContext(
+        this.#config,
+        async () => {
+          const scoped = this.#spawnScoped(ctx.get());
+          return fn(scoped);
+        },
+        {
+          overrides: clearOverrides,
+          skipExtensions: true,
+          name: 'noContext',
+        }
+      );
+    }
 
-      if (fn) {
-        return fn(this);
-      }
-      return this;
+    const resolvedContext = await resolveNileContext(this.#config, {
+      overrides: clearOverrides,
+      skipExtensions: true,
     });
+    return this.#spawnScoped(resolvedContext);
   }
+
   /**
-   *
-   * @returns the last used (basically global) context object, useful for debugging or making your own context
+   * Returns a snapshot of the active AsyncLocalStorage context, or this instance's bound context.
    */
   getContext(): Context {
-    return ctx.getLastUsed();
+    const active = getActiveContext();
+    if (active) {
+      return cloneContext(active);
+    }
+    return cloneContext(this.#config.context);
+  }
+
+  #spawnScoped(scopedContext: Context): this {
+    const clonedConfig = Object.assign(
+      Object.create(Config.prototype),
+      this.#config,
+      {
+        context: cloneContext(scopedContext),
+        isScoped: true,
+        skipDefaultExtensions: true,
+      }
+    ) as Config;
+
+    return new Server({
+      [SCOPED_INIT]: true,
+      config: clonedConfig,
+      handlers: this.#handlers,
+      manager: this.#manager,
+    } as unknown as NileConfig) as this;
   }
 
   /**
-   * Merge headers together
-   * Saves them in a singleton for use in a request later. It's basically the "default" value
-   * Internally, passed a NileConfig, externally, should be using Headers
+   * Merge startup headers together into this Server instance's immutable default context.
    */
-
   #handleHeaders(
     config?: NileConfig | void | Headers | Record<string, string> | null
   ) {
@@ -258,7 +305,6 @@ export class Server {
       // handle a config object internally,
       headers = config?.headers;
       if (config && config.origin) {
-        // DO SOMETHING TO SURFACE A WARNING?
         this.#config.context.headers.set(HEADER_ORIGIN, config.origin);
       }
       if (config && config.secureCookies != null) {
@@ -281,9 +327,6 @@ export class Server {
 
     const merged: Record<string, string> = {};
 
-    // if we do have a cookie, grab anything useful before it is destroyed.
-    // this.#config.tenantId = getTenantFromHttp(this.#headers, this.#config);
-
     this.#config.context.headers?.forEach((value, key) => {
       // It is expected that if the 'cookie' is missing when you set headers, it should be removed.
       if (key.toLowerCase() !== 'cookie') {
@@ -301,48 +344,6 @@ export class Server {
 
     this.#config.logger('[handleHeaders]').debug(JSON.stringify(merged));
   }
-
-  async #hydrateContextFromExtensions(): Promise<Context | undefined> {
-    if (!this.#config.extensions || this.#config.extensions.length === 0) {
-      return undefined;
-    }
-
-    let updated: Context | undefined;
-
-    await ctx.run({}, async () => {
-      await this.#config.extensionCtx?.runExtensions(
-        ExtensionState.withContext,
-        this.#config
-      );
-      updated = ctx.get();
-    });
-
-    if (!updated) {
-      return undefined;
-    }
-
-    const hydrated: Context = {
-      headers: new Headers(updated.headers),
-      tenantId: updated.tenantId,
-      userId: updated.userId,
-    };
-
-    this.#config.context.headers = new Headers(hydrated.headers);
-    this.#config.context.tenantId = hydrated.tenantId;
-    this.#config.context.userId = hydrated.userId;
-
-    return hydrated;
-  }
-
-  /**
-   * Allow some internal mutations to reset our config + headers
-   */
-  #reset = () => {
-    this.#config.extensionCtx = buildExtensionConfig(this);
-    this.users = new Users(this.#config);
-    this.tenants = new Tenants(this.#config);
-    this.auth = new Auth(this.#config);
-  };
 }
 
 let server: unknown;

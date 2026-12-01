@@ -5,9 +5,9 @@ import DbManager from './db';
 import Users from './users';
 import Tenants from './tenants';
 import Auth from './auth';
-import { watchHeaders, watchTenantId, watchUserId } from './utils/Event';
 import { Server, create } from './Server';
 import { Config } from './utils/Config';
+import { getActiveContext } from './api/utils/request-context';
 
 // Mocks
 
@@ -26,11 +26,6 @@ jest.mock('./db');
 jest.mock('./users');
 jest.mock('./tenants');
 jest.mock('./auth');
-jest.mock('./utils/Event', () => ({
-  watchHeaders: jest.fn((cb) => cb(new Headers({ 'x-test': 'test' }))),
-  watchUserId: jest.fn((cb) => cb('mock-user')),
-  watchTenantId: jest.fn((cb) => cb('mock-tenant')),
-}));
 jest.mock('./utils/Config/envVars', () => ({
   getTenantId: jest.fn(() => 'env-tenant-id'),
   getSecureCookies: jest.fn(() => 'env-secure-cookies'),
@@ -42,16 +37,23 @@ jest.mock('./utils/Config/envVars', () => ({
   getDbHost: jest.fn(() => 'env-db-host'),
   getDbPort: jest.fn(() => 'env-db-port'),
 }));
+
 const mockPool = {
   query: jest.fn(),
   end: jest.fn(),
 };
 
 const mockClear = jest.fn();
+const mockGetConnection = jest.fn<typeof mockPool, [Config?]>(() => mockPool);
 (DbManager as jest.Mock).mockImplementation(() => ({
-  getConnection: () => mockPool,
+  getConnection: mockGetConnection,
   clear: mockClear,
 }));
+
+const TENANT_A = '11111111-1111-4111-8111-111111111111';
+const TENANT_B = '22222222-2222-4222-8222-222222222222';
+const USER_A = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+const USER_B = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 
 describe('Server', () => {
   let config: NileConfig;
@@ -74,18 +76,17 @@ describe('Server', () => {
   it('should instantiate with initial config', () => {
     expect(server).toBeInstanceOf(Server);
     expect(getTenantId).toHaveBeenCalled();
-    expect(Users).toHaveBeenCalled();
-    expect(Tenants).toHaveBeenCalled();
-    expect(Auth).toHaveBeenCalled();
+    expect(Users).toHaveBeenCalledTimes(1);
+    expect(Tenants).toHaveBeenCalledTimes(1);
+    expect(Auth).toHaveBeenCalledTimes(1);
   });
 
-  it('should call watchers and react to changes', () => {
-    // Check that re-instantiation happens
-    expect(watchTenantId).toHaveBeenCalled();
-    expect(watchUserId).toHaveBeenCalled();
-    expect(watchHeaders).toHaveBeenCalled();
-    // Should trigger resets and reinitializations
-    expect(Users).toHaveBeenCalledTimes(4);
+  it('preserves programmatic tenantId in constructor without overwriting via envVars', () => {
+    const serverWithTenant = new Server({
+      ...config,
+      tenantId: TENANT_A,
+    });
+    expect(serverWithTenant.getContext().tenantId).toBe(TENANT_A);
   });
 
   it('should provide database access and clear method', () => {
@@ -108,23 +109,25 @@ describe('Server', () => {
     );
   });
 
-  it('should return updated context with setContext (Headers)', async () => {
+  it('should return a scoped instance with updated context (Headers) without mutating root', async () => {
     const newHeaders = new Headers({ tenantid: '123', userid: 'abc' });
     const updated = await server.withContext({ headers: newHeaders });
     const context = updated.getContext();
-    expect(context?.headers?.get('tenantid')).toBe('123');
+    expect(context.headers.get('tenantid')).toBe('123');
+    // Root server must remain unmutated
+    expect(server.getContext().headers.get('tenantid')).toBeNull();
   });
 
-  it('should return updated context with setContext (Request)', async () => {
+  it('should return a scoped instance with updated context (Request)', async () => {
     const request = new Request('http://localhost', {
       headers: { tenantid: '789' },
     });
     const updated = await server.withContext({ headers: request.headers });
     const context = updated.getContext();
-    expect(context.headers?.get('tenantid')).toBe('789');
+    expect(context.headers.get('tenantid')).toBe('789');
   });
 
-  it('should support object-style context setting', async () => {
+  it('should support object-style context setting without mutating root', async () => {
     const updated = await server.withContext({
       tenantId: 'override-tenant',
       userId: 'override-user',
@@ -132,21 +135,11 @@ describe('Server', () => {
     const context = updated.getContext();
     expect(context.tenantId).toBe('override-tenant');
     expect(context.userId).toBe('override-user');
+    expect(server.getContext().tenantId).toBe('env-tenant-id');
+    expect(server.getContext().userId).toBeUndefined();
   });
 
-  it('getInstance() should mutate and reset instance correctly', async () => {
-    const inst = await server.withContext({
-      tenantId: 'next-tenant',
-      userId: 'next-user',
-      headers: new Headers({ 'x-next': 'yes' }),
-    });
-    const context = inst.getContext();
-    expect(context.tenantId).toBe('next-tenant');
-    expect(context.userId).toBe('next-user');
-    expect(context.headers?.get('x-next')).toBe('yes');
-  });
-
-  it('hydrates context from extensions before executing withContext callbacks', async () => {
+  it('hydrates context from extensions once and lets explicit overrides win', async () => {
     const withContextMock = jest.fn(async (ctx) => {
       ctx.set({
         headers: new Headers({ cookie: 'foo=bar' }),
@@ -159,12 +152,145 @@ describe('Server', () => {
       extensions: [() => ({ id: 'ext', withContext: withContextMock })],
     });
 
-    await serverWithExtension.withContext();
+    const scoped = await serverWithExtension.withContext({
+      tenantId: TENANT_A,
+    });
 
-    expect(withContextMock).toHaveBeenCalled();
-    const activeContext = serverWithExtension.getContext();
+    expect(withContextMock).toHaveBeenCalledTimes(1);
+    const activeContext = scoped.getContext();
     expect(activeContext.headers.get('cookie')).toBe('foo=bar');
-    expect(activeContext.tenantId).toBe('ext-tenant');
+    expect(activeContext.tenantId).toBe(TENANT_A);
+    // Root singleton remains untouched
+    expect(serverWithExtension.getContext().tenantId).toBe('env-tenant-id');
+  });
+
+  it('skips extension withTenantId/withUserId inside noContext()', async () => {
+    const withTenantIdMock = jest.fn(() => 'ext-tenant');
+    const withUserIdMock = jest.fn(() => 'ext-user');
+
+    const serverWithExtension = new Server({
+      ...config,
+      extensions: [
+        () => ({
+          id: 'ext',
+          withTenantId: withTenantIdMock,
+          withUserId: withUserIdMock,
+        }),
+      ],
+    });
+
+    const result = await serverWithExtension.noContext(async (n) => {
+      return n.getContext();
+    });
+
+    expect(result.tenantId).toBeUndefined();
+    expect(result.userId).toBeUndefined();
+    expect(withTenantIdMock).not.toHaveBeenCalled();
+    expect(withUserIdMock).not.toHaveBeenCalled();
+  });
+
+  it('isolates concurrent withContext callbacks across tenants and users with interleaved awaits', async () => {
+    const observed: Array<{
+      req: string;
+      tenantId?: string | null;
+      userId?: string | null;
+      cookie: string | null;
+      alsTenant?: string | null;
+    }> = [];
+
+    mockGetConnection.mockImplementation((cfg?: Config) => {
+      const active = getActiveContext();
+      return {
+        query: jest.fn(async () => ({
+          rows: [{ tenant: active?.tenantId ?? cfg?.context.tenantId }],
+        })),
+      } as unknown as typeof mockPool;
+    });
+
+    const delay = (ms: number) =>
+      new Promise((resolve) => setTimeout(resolve, ms));
+
+    const [resA, resB] = await Promise.all([
+      server.withContext(
+        {
+          tenantId: TENANT_A,
+          userId: USER_A,
+          headers: new Headers({ cookie: 'session=token-A' }),
+        },
+        async (nileA) => {
+          await delay(25);
+          const q = await nileA.query('SELECT 1');
+          const c = nileA.getContext();
+          observed.push({
+            req: 'A',
+            tenantId: c.tenantId,
+            userId: c.userId,
+            cookie: c.headers.get('cookie'),
+            alsTenant: getActiveContext()?.tenantId,
+          });
+          return q;
+        }
+      ),
+      server.withContext(
+        {
+          tenantId: TENANT_B,
+          userId: USER_B,
+          headers: new Headers({ cookie: 'session=token-B' }),
+        },
+        async (nileB) => {
+          await delay(5);
+          const q = await nileB.query('SELECT 1');
+          const c = nileB.getContext();
+          observed.push({
+            req: 'B',
+            tenantId: c.tenantId,
+            userId: c.userId,
+            cookie: c.headers.get('cookie'),
+            alsTenant: getActiveContext()?.tenantId,
+          });
+          return q;
+        }
+      ),
+    ]);
+
+    expect(resA).toEqual({ rows: [{ tenant: TENANT_A }] });
+    expect(resB).toEqual({ rows: [{ tenant: TENANT_B }] });
+
+    const obsA = observed.find((o) => o.req === 'A');
+    const obsB = observed.find((o) => o.req === 'B');
+    expect(obsA).toEqual({
+      req: 'A',
+      tenantId: TENANT_A,
+      userId: USER_A,
+      cookie: 'session=token-A',
+      alsTenant: TENANT_A,
+    });
+    expect(obsB).toEqual({
+      req: 'B',
+      tenantId: TENANT_B,
+      userId: USER_B,
+      cookie: 'session=token-B',
+      alsTenant: TENANT_B,
+    });
+  });
+
+  it('isolates concurrent non-callback scoped handles', async () => {
+    const [scopedA, scopedB] = await Promise.all([
+      server.withContext({
+        tenantId: TENANT_A,
+        headers: new Headers({ cookie: 's=A' }),
+      }),
+      server.withContext({
+        tenantId: TENANT_B,
+        headers: new Headers({ cookie: 's=B' }),
+      }),
+    ]);
+
+    expect(scopedA.getContext().tenantId).toBe(TENANT_A);
+    expect(scopedA.getContext().headers.get('cookie')).toBe('s=A');
+    expect(scopedB.getContext().tenantId).toBe(TENANT_B);
+    expect(scopedB.getContext().headers.get('cookie')).toBe('s=B');
+    expect(server.getContext().tenantId).toBe('env-tenant-id');
   });
 
   it('create() should be a singleton', () => {

@@ -47,6 +47,7 @@ describe('api integration', () => {
 
     expect(tenantUser).toMatchObject({ email: tu.email });
 
+    nile = await nile.withContext();
     let user = await nile.auth.signUp<User>(primaryUser);
     // switch to primary user
     nile = await nile.withContext({

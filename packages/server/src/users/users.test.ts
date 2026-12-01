@@ -1,14 +1,11 @@
 import { fetchMe } from '../api/routes/me';
-import { updateHeaders } from '../utils/Event';
 import { Config } from '../utils/Config';
+import { ctx } from '../api/utils/request-context';
 
 import Users from '.';
 
 jest.mock('../api/routes/me', () => ({
   fetchMe: jest.fn(),
-}));
-jest.mock('../utils/Event', () => ({
-  updateHeaders: jest.fn(),
 }));
 
 const mockJson = jest.fn();
@@ -65,11 +62,19 @@ describe('Users class', () => {
 
       const cfg = new Config(config);
       const users = new Users(cfg);
-      const result = await users.removeSelf();
+      let headersAfterRemove: Headers | undefined;
+      const result = await ctx.run(
+        { headers: new Headers({ cookie: 'nile.session-token=abc' }) },
+        async () => {
+          const res = await users.removeSelf();
+          headersAfterRemove = ctx.get().headers;
+          return res;
+        }
+      );
 
       expect(fetchMe).toHaveBeenNthCalledWith(1, cfg); // getSelf
       expect(fetchMe).toHaveBeenNthCalledWith(2, cfg, 'DELETE');
-      expect(updateHeaders).toHaveBeenCalledWith(expect.any(Headers));
+      expect(headersAfterRemove?.get('cookie')).toBeNull();
       expect(result).toEqual(mockResponse);
     });
   });
