@@ -1,7 +1,15 @@
-import { ExtensionState, Server } from '@niledatabase/server';
+import { Readable } from 'stream';
+
+import {
+  CTX,
+  ExtensionState,
+  PartialContext,
+  Server,
+} from '@niledatabase/server';
 import type {
   Request as ExpressRequest,
   Response as ExpressResponse,
+  NextFunction,
   Express,
 } from 'express';
 
@@ -47,11 +55,10 @@ describe('express extension', () => {
         DELETE: jest
           .fn()
           .mockResolvedValue(
-            new Response(JSON.stringify({ msg: 'DELET OK' }), { status: 201 })
+            new Response(JSON.stringify({ msg: 'DELETE OK' }), { status: 200 })
           ),
       },
-      withContext: jest.fn((context, fn) => {
-        // Simulate calling the callback with the mocked instance itself
+      withContext: jest.fn((_context, fn) => {
         return fn(instance);
       }),
       paths: {
@@ -71,7 +78,7 @@ describe('express extension', () => {
     });
   });
 
-  describe('onConfigure', () => {
+  describe('onConfigure & withContext isolation', () => {
     it('cleans up path params and updates instance.paths', () => {
       const ext = expressExtension(mockApp)();
       ext.onConfigure?.(instance);
@@ -82,19 +89,113 @@ describe('express extension', () => {
         delete: [],
       });
     });
+
+    it('isolates per-request AsyncLocalStorage context across concurrent Express requests', async () => {
+      const middlewares: Array<
+        (req: ExpressRequest, res: ExpressResponse, next: NextFunction) => void
+      > = [];
+      let tenantParamHandler:
+        | ((
+            req: ExpressRequest,
+            res: ExpressResponse,
+            next: NextFunction,
+            tenantId: string
+          ) => void)
+        | undefined;
+
+      (mockApp.use as jest.Mock).mockImplementation((fn) =>
+        middlewares.push(fn)
+      );
+      (mockApp.param as jest.Mock).mockImplementation((name, fn) => {
+        if (name === 'tenantId') tenantParamHandler = fn;
+      });
+
+      const ext = expressExtension(mockApp)();
+      ext.onConfigure?.(instance);
+
+      const delay = (ms: number) =>
+        new Promise((resolve) => setTimeout(resolve, ms));
+
+      const runExpressReq = (
+        headers: Record<string, string>,
+        tenantId: string | undefined,
+        waitMs: number
+      ) =>
+        new Promise<PartialContext>((resolve) => {
+          const fakeReq = { headers } as unknown as ExpressRequest;
+          const fakeRes = {} as ExpressResponse;
+          middlewares[0](fakeReq, fakeRes, async () => {
+            if (tenantId && tenantParamHandler) {
+              tenantParamHandler(fakeReq, fakeRes, () => undefined, tenantId);
+            }
+            await delay(waitMs);
+            let captured: PartialContext = {};
+            const mockCtx = {
+              set: (partial: Partial<PartialContext>) => {
+                captured = { ...captured, ...partial };
+              },
+            } as unknown as CTX;
+            await ext.withContext?.(mockCtx);
+            resolve(captured);
+          });
+        });
+
+      const [ctxA, ctxB, ctxNoTenant] = await Promise.all([
+        runExpressReq({ cookie: 's=A' }, 'tenant-A', 25),
+        runExpressReq({ cookie: 's=B' }, 'tenant-B', 5),
+        runExpressReq({ cookie: 's=C' }, undefined, 10),
+      ]);
+
+      expect(ctxA.tenantId).toBe('tenant-A');
+      expect(ctxA.headers?.get('cookie')).toBe('s=A');
+      expect(ctxB.tenantId).toBe('tenant-B');
+      expect(ctxB.headers?.get('cookie')).toBe('s=B');
+      expect(ctxNoTenant.tenantId).toBeUndefined();
+      expect(ctxNoTenant.headers?.get('cookie')).toBe('s=C');
+      // Must NOT fire unawaited instance.withContext in middleware
+      expect(instance.withContext).not.toHaveBeenCalled();
+    });
   });
 
   describe('onHandleRequest', () => {
-    it('proxies GET request with JSON response', async () => {
+    it('returns early without mutating or consuming internal Fetch Request SDK calls', async () => {
       const ext = expressExtension(mockApp)();
-      ext.onConfigure?.(instance); // must configure to set instance
+      ext.onConfigure?.(instance);
+
+      const sdkReq = new Request('http://localhost:3000/api/tenants', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ name: 'Acme' }),
+      });
+
+      const result = await ext.onHandleRequest?.([
+        sdkReq as unknown as ExpressRequest,
+        undefined as unknown as ExpressResponse,
+        undefined as unknown as NextFunction,
+      ]);
+
+      expect(result).toBeUndefined();
+      expect(instance.handlers.POST).not.toHaveBeenCalled();
+      expect(sdkReq.bodyUsed).toBe(false);
+      await expect(sdkReq.json()).resolves.toEqual({ name: 'Acme' });
+    });
+
+    it('proxies GET request with JSON response and forwards all normalized headers', async () => {
+      const ext = expressExtension(mockApp)();
+      ext.onConfigure?.(instance);
 
       const req = {
         method: 'GET',
         protocol: 'http',
         get: () => 'localhost',
         originalUrl: '/api/test',
-        headers: { cookie: 'a=b' },
+        headers: {
+          cookie: 'a=b',
+          'nile.tenant-id': 'tenant-1',
+          authorization: 'Bearer tok',
+          'x-undefined': undefined,
+          connection: 'keep-alive',
+        },
         body: {},
       } as unknown as ExpressRequest;
       const res = {
@@ -108,9 +209,82 @@ describe('express extension', () => {
       const result = await ext.onHandleRequest?.([req, res, jest.fn()]);
 
       expect(instance.handlers.GET).toHaveBeenCalled();
+      const [forwardedReq] = (instance.handlers.GET as jest.Mock).mock.calls[0];
+      expect(forwardedReq.headers.get('cookie')).toBe('a=b');
+      expect(forwardedReq.headers.get('nile.tenant-id')).toBe('tenant-1');
+      expect(forwardedReq.headers.get('authorization')).toBe('Bearer tok');
+      expect(forwardedReq.headers.get('x-undefined')).toBeNull();
+      expect(forwardedReq.headers.get('connection')).toBeNull();
       expect(res.status).toHaveBeenCalledWith(200);
       expect(res.json).toHaveBeenCalledWith({ msg: 'GET OK' });
       expect(result).toBe(ExtensionState.onHandleRequest);
+    });
+
+    it('forwards DELETE bodies, string bodies without double-encoding, and raw unparsed streams', async () => {
+      const ext = expressExtension(mockApp)();
+      ext.onConfigure?.(instance);
+
+      const makeRes = () =>
+        ({
+          headersSent: false,
+          status: jest.fn().mockReturnThis(),
+          set: jest.fn().mockReturnThis(),
+          json: jest.fn(),
+          send: jest.fn(),
+          end: jest.fn(),
+        } as unknown as ExpressResponse);
+
+      // DELETE with JSON body (e.g. MFA removal)
+      const deleteReq = {
+        method: 'DELETE',
+        protocol: 'http',
+        get: () => 'localhost',
+        originalUrl: '/api/auth/mfa',
+        headers: { 'content-type': 'application/json' },
+        body: { code: '123456', remove: true },
+      } as unknown as ExpressRequest;
+      await ext.onHandleRequest?.([deleteReq, makeRes(), jest.fn()]);
+      const [forwardedDel] = (instance.handlers.DELETE as jest.Mock).mock
+        .calls[0];
+      await expect(forwardedDel.json()).resolves.toEqual({
+        code: '123456',
+        remove: true,
+      });
+
+      // String body must not be double-JSON-stringified
+      const strReq = {
+        method: 'POST',
+        protocol: 'http',
+        get: () => 'localhost',
+        originalUrl: '/api/auth/signin/credentials',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: 'email=a%40b.com&password=pw',
+      } as unknown as ExpressRequest;
+      await ext.onHandleRequest?.([strReq, makeRes(), jest.fn()]);
+      const [forwardedStr] = (instance.handlers.POST as jest.Mock).mock
+        .calls[0];
+      await expect(forwardedStr.text()).resolves.toBe(
+        'email=a%40b.com&password=pw'
+      );
+
+      // Raw unparsed stream when express.json() was not mounted
+      const rawStream = Readable.from([
+        Buffer.from(JSON.stringify({ name: 'RawTenant' })),
+      ]);
+      const streamReq = Object.assign(rawStream, {
+        method: 'POST',
+        protocol: 'http',
+        get: () => 'localhost',
+        originalUrl: '/api/tenants',
+        headers: { 'content-type': 'application/json' },
+        body: undefined,
+      }) as unknown as ExpressRequest;
+      await ext.onHandleRequest?.([streamReq, makeRes(), jest.fn()]);
+      const [forwardedStream] = (instance.handlers.POST as jest.Mock).mock
+        .calls[1];
+      await expect(forwardedStream.json()).resolves.toEqual({
+        name: 'RawTenant',
+      });
     });
 
     it('handles non-JSON response fallback', async () => {
@@ -167,7 +341,7 @@ describe('express extension', () => {
       expect(result).toBe(ExtensionState.onHandleRequest);
     });
 
-    it('strips content-encoding, content-length, and transfer-encoding headers', async () => {
+    it('strips content-encoding, content-length, and transfer-encoding headers while preserving multiple Set-Cookie headers', async () => {
       const upstreamHeaders = new Headers({
         'content-type': 'application/json',
         'content-encoding': 'gzip',
@@ -175,6 +349,8 @@ describe('express extension', () => {
         'transfer-encoding': 'chunked',
         'cache-control': 'no-store',
       });
+      upstreamHeaders.append('set-cookie', 'a=1; Path=/');
+      upstreamHeaders.append('set-cookie', 'b=2; Path=/');
       (instance.handlers.GET as jest.Mock).mockResolvedValue(
         new Response(JSON.stringify({ ok: true }), {
           status: 200,
@@ -205,6 +381,7 @@ describe('express extension', () => {
       expect(res.set).toHaveBeenCalledWith({
         'content-type': 'application/json',
         'cache-control': 'no-store',
+        'set-cookie': ['a=1; Path=/', 'b=2; Path=/'],
       });
       expect(res.json).toHaveBeenCalledWith({ ok: true });
     });
