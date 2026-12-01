@@ -3,6 +3,13 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [5.3.3-alpha.1](https://github.com/niledatabase/nile-js/compare/v5.3.3-alpha.0...v5.3.3-alpha.1) (2026-12-01)
+
+### Bug Fixes
+
+- address PR review findings across server, adapters, and kitchensink ([18e9a56](https://github.com/niledatabase/nile-js/commit/18e9a5654724be2be37a6b7089661b89246cf682))
+- **nitro:** use portable H3 responses, strip stale headers, add context and tests ([57767ad](https://github.com/niledatabase/nile-js/commit/57767adf551c500ff30a7496af32dd2b6dd63564)), closes [#1051](https://github.com/niledatabase/nile-js/issues/1051)
+
 ## [5.3.3-alpha.0](https://github.com/niledatabase/nile-js/compare/v5.3.2-alpha.2...v5.3.3-alpha.0) (2026-12-01)
 
 **Note:** Version bump only for package @niledatabase/nitro

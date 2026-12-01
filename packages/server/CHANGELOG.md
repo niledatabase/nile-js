@@ -3,6 +3,17 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [5.3.3-alpha.1](https://github.com/niledatabase/nile-js/compare/v5.3.3-alpha.0...v5.3.3-alpha.1) (2026-12-01)
+
+### Bug Fixes
+
+- address PR review findings across server, adapters, and kitchensink ([18e9a56](https://github.com/niledatabase/nile-js/commit/18e9a5654724be2be37a6b7089661b89246cf682))
+- **server:** eliminate cross-request and cross-tenant context leakage ([dd557a5](https://github.com/niledatabase/nile-js/commit/dd557a57483b40fd84f4d4278f76925c43dd40d8)), closes [#1045](https://github.com/niledatabase/nile-js/issues/1045)
+- **server:** fix routing matchers, double query strings, callbacks, and Config.paths ([1090e39](https://github.com/niledatabase/nile-js/commit/1090e39dd7e425ed796943cedc446876dd3ad22b)), closes [#1048](https://github.com/niledatabase/nile-js/issues/1048)
+- **server:** harden proxy SSRF, origin spoofing, secret logging, and /api/\_log ([e97cac5](https://github.com/niledatabase/nile-js/commit/e97cac5f035d156347e493ec1643639997f2ddee)), closes [#1047](https://github.com/niledatabase/nile-js/issues/1047)
+- **server:** prevent SQLi and tenant bypass in DB context setup ([a5edf47](https://github.com/niledatabase/nile-js/commit/a5edf47e0bf1737f0de6099dae585cfdae4850ec)), closes [#1044](https://github.com/niledatabase/nile-js/issues/1044)
+- **server:** reject non-2xx and null sessions in auth and getSession ([3689fc1](https://github.com/niledatabase/nile-js/commit/3689fc11f38638fee8679c3b1e4a5fa714f6e296)), closes [#1046](https://github.com/niledatabase/nile-js/issues/1046)
+
 ## [5.3.3-alpha.0](https://github.com/niledatabase/nile-js/compare/v5.3.2-alpha.2...v5.3.3-alpha.0) (2026-12-01)
 
 **Note:** Version bump only for package @niledatabase/server

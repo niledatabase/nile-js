@@ -3,6 +3,13 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [5.3.3-alpha.1](https://github.com/niledatabase/nile-js/compare/v5.3.3-alpha.0...v5.3.3-alpha.1) (2026-12-01)
+
+### Bug Fixes
+
+- **client,react:** fix SessionProvider snapshot reactivity and session cache freeze ([b40196a](https://github.com/niledatabase/nile-js/commit/b40196a90b8a4daa1dd416e8bf114bf9ebf2956a)), closes [#1052](https://github.com/niledatabase/nile-js/issues/1052)
+- **client,react:** sanitize redirect URLs and harden MFA challenge flows ([92ec22a](https://github.com/niledatabase/nile-js/commit/92ec22a3bf013d1d74268e2a20816be5e60b3d49)), closes [#1053](https://github.com/niledatabase/nile-js/issues/1053)
+
 ## [5.3.3-alpha.0](https://github.com/niledatabase/nile-js/compare/v5.3.2-alpha.2...v5.3.3-alpha.0) (2026-12-01)
 
 **Note:** Version bump only for package @niledatabase/client

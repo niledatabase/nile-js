@@ -3,6 +3,24 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [5.3.3-alpha.1](https://github.com/niledatabase/nile-js/compare/v5.3.3-alpha.0...v5.3.3-alpha.1) (2026-12-01)
+
+### Bug Fixes
+
+- address PR review findings across server, adapters, and kitchensink ([18e9a56](https://github.com/niledatabase/nile-js/commit/18e9a5654724be2be37a6b7089661b89246cf682))
+- **client,react:** fix SessionProvider snapshot reactivity and session cache freeze ([b40196a](https://github.com/niledatabase/nile-js/commit/b40196a90b8a4daa1dd416e8bf114bf9ebf2956a)), closes [#1052](https://github.com/niledatabase/nile-js/issues/1052)
+- **client,react:** sanitize redirect URLs and harden MFA challenge flows ([92ec22a](https://github.com/niledatabase/nile-js/commit/92ec22a3bf013d1d74268e2a20816be5e60b3d49)), closes [#1053](https://github.com/niledatabase/nile-js/issues/1053)
+- **elysia:** prevent body loss, duplicate Set-Cookie headers, and propagate user-route context ([98d3544](https://github.com/niledatabase/nile-js/commit/98d35447e5391ed66167cab5e2418ccb3944f98b)), closes [#1050](https://github.com/niledatabase/nile-js/issues/1050)
+- **express:** preserve SDK request bodies and isolate request context via ALS ([473ffda](https://github.com/niledatabase/nile-js/commit/473ffda68d41bee964ac079f9204b5ae6c12f30c)), closes [#1049](https://github.com/niledatabase/nile-js/issues/1049)
+- **kitchensink:** authenticate invite actions, scope tenant queries, and fix unsafe examples ([0038e9a](https://github.com/niledatabase/nile-js/commit/0038e9a68cdcd4fdbada654af6008a723c50b80c)), closes [#1054](https://github.com/niledatabase/nile-js/issues/1054)
+- **nitro:** use portable H3 responses, strip stale headers, add context and tests ([57767ad](https://github.com/niledatabase/nile-js/commit/57767adf551c500ff30a7496af32dd2b6dd63564)), closes [#1051](https://github.com/niledatabase/nile-js/issues/1051)
+- **react:** deduplicate peer dependencies and eliminate SSR QueryClient singletons ([1c78acb](https://github.com/niledatabase/nile-js/commit/1c78acb2e0a1076eddc805e15de07bf35f97993f)), closes [#1056](https://github.com/niledatabase/nile-js/issues/1056)
+- **server:** eliminate cross-request and cross-tenant context leakage ([dd557a5](https://github.com/niledatabase/nile-js/commit/dd557a57483b40fd84f4d4278f76925c43dd40d8)), closes [#1045](https://github.com/niledatabase/nile-js/issues/1045)
+- **server:** fix routing matchers, double query strings, callbacks, and Config.paths ([1090e39](https://github.com/niledatabase/nile-js/commit/1090e39dd7e425ed796943cedc446876dd3ad22b)), closes [#1048](https://github.com/niledatabase/nile-js/issues/1048)
+- **server:** harden proxy SSRF, origin spoofing, secret logging, and /api/\_log ([e97cac5](https://github.com/niledatabase/nile-js/commit/e97cac5f035d156347e493ec1643639997f2ddee)), closes [#1047](https://github.com/niledatabase/nile-js/issues/1047)
+- **server:** prevent SQLi and tenant bypass in DB context setup ([a5edf47](https://github.com/niledatabase/nile-js/commit/a5edf47e0bf1737f0de6099dae585cfdae4850ec)), closes [#1044](https://github.com/niledatabase/nile-js/issues/1044)
+- **server:** reject non-2xx and null sessions in auth and getSession ([3689fc1](https://github.com/niledatabase/nile-js/commit/3689fc11f38638fee8679c3b1e4a5fa714f6e296)), closes [#1046](https://github.com/niledatabase/nile-js/issues/1046)
+
 ## [5.3.3-alpha.0](https://github.com/niledatabase/nile-js/compare/v5.3.2-alpha.2...v5.3.3-alpha.0) (2026-12-01)
 
 ### Bug Fixes

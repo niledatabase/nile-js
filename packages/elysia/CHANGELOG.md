@@ -3,6 +3,12 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [5.3.3-alpha.1](https://github.com/niledatabase/nile-js/compare/v5.3.3-alpha.0...v5.3.3-alpha.1) (2026-12-01)
+
+### Bug Fixes
+
+- **elysia:** prevent body loss, duplicate Set-Cookie headers, and propagate user-route context ([98d3544](https://github.com/niledatabase/nile-js/commit/98d35447e5391ed66167cab5e2418ccb3944f98b)), closes [#1050](https://github.com/niledatabase/nile-js/issues/1050)
+
 ## [5.3.3-alpha.0](https://github.com/niledatabase/nile-js/compare/v5.3.2-alpha.2...v5.3.3-alpha.0) (2026-12-01)
 
 **Note:** Version bump only for package @niledatabase/elysia
