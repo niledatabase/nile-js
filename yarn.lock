@@ -3420,7 +3420,11 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@niledatabase/nitro@workspace:packages/nitro"
   dependencies:
+    "@niledatabase/server": "workspace:^"
+    "@types/jest": "npm:^29.5.12"
     h3: "npm:^1"
+    jest: "npm:^29.7.0"
+    ts-jest: "npm:^29.3.4"
     tsup: "npm:^8.5.0"
   peerDependencies:
     "@niledatabase/server": ">=5.2.0"
