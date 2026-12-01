@@ -1,22 +1,20 @@
 'use client';
 import React from 'react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 
 import { Button } from '../../components/ui/button';
 import { Email, Form, Password } from '../../components/ui/form';
+import { QueryClientBoundary } from '../../lib/queryClient';
 
 import { useSignIn } from './hooks';
 import { Props } from './types';
 
-const queryClient = new QueryClient();
-
 export default function SigningIn(props: Props) {
-  const { client, ...remaining } = props ?? {};
+  const { client } = props ?? {};
   return (
-    <QueryClientProvider client={client ?? queryClient}>
-      <SignInForm {...remaining} />
-    </QueryClientProvider>
+    <QueryClientBoundary client={client}>
+      <SignInForm {...props} />
+    </QueryClientBoundary>
   );
 }
 

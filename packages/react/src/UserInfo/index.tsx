@@ -1,9 +1,9 @@
 'use client';
 import { BadgeCheck, CalendarCheck, CircleUserRound, Mail } from 'lucide-react';
 import React, { useMemo } from 'react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 import { cn } from '../../lib/utils';
+import { QueryClientBoundary } from '../../lib/queryClient';
 
 import { HookProps, useMe } from './hooks';
 
@@ -13,12 +13,12 @@ type Props = HookProps & {
   profilePicturePlaceholder?: React.ReactElement;
   className?: string;
 };
-const queryClient = new QueryClient();
+
 export default function UserInfo(props: Props) {
   return (
-    <QueryClientProvider client={queryClient ?? props.client}>
+    <QueryClientBoundary client={props.client}>
       <UserInfoC {...props} />
-    </QueryClientProvider>
+    </QueryClientBoundary>
   );
 }
 function UserInfoC(props: Props) {
