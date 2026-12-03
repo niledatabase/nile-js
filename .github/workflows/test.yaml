@@ -88,7 +88,10 @@ jobs:
         run: yarn test:${{ matrix.lib }}
 
   integration:
-    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    if: (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository) && github.actor != 'dependabot[bot]'
+    concurrency:
+      group: nile-live-db-integration
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
