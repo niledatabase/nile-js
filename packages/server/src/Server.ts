@@ -61,9 +61,14 @@ export class Server {
       extensionCtx: buildExtensionConfig(this),
     });
 
+    const spawnFromHandler = (
+      scopedContext: Context,
+      options?: { origin?: string }
+    ) => this.#spawnScoped(scopedContext, undefined, options);
+
     this.#handlers = {
       ...this.#config.handlers,
-      withContext: handlersWithContext(this.#config),
+      withContext: handlersWithContext(this.#config, spawnFromHandler),
     };
 
     if (this.#config.context.tenantId === undefined) {
@@ -102,7 +107,7 @@ export class Server {
           // if you replace these handlers, you can't call the original ones, so we need to "replace" our headers within the request.
           this.#handlers = ext.replace.handlers({
             ...this.#config.handlers,
-            withContext: handlersWithContext(this.#config),
+            withContext: handlersWithContext(this.#config, spawnFromHandler),
           });
         }
       }
@@ -273,10 +278,18 @@ export class Server {
     return cloneContext(this.#config.context);
   }
 
-  #spawnScoped(scopedContext: Context, boundStore?: Context): this {
+  #spawnScoped(
+    scopedContext: Context,
+    boundStore?: Context,
+    options?: { origin?: string }
+  ): this {
+    const originPatch = options?.origin
+      ? { origin: options.origin, serverOrigin: options.origin }
+      : {};
     const clonedConfig = Object.assign(
       Object.create(Config.prototype),
       this.#config,
+      originPatch,
       {
         context: cloneContext(scopedContext),
         isScoped: true,
