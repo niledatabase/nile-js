@@ -32,7 +32,7 @@ export type CTX = {
   getLastUsed: () => Context;
 };
 
-// eslint-disable-next-line @typescript-eslint/no-unused-vars, @typescript-eslint/no-explicit-any
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Any = any;
 export type ExtensionResult<TParams> = {
   id: string;
@@ -55,17 +55,11 @@ export type ExtensionResult<TParams> = {
 
   // sets the context for the user id
   withUserId?: () =>
-    | string
-    | null
-    | undefined
-    | Promise<string | null | undefined>;
+    string | null | undefined | Promise<string | null | undefined>;
 
   // sets the context for the tenant id
   withTenantId?: () =>
-    | string
-    | null
-    | undefined
-    | Promise<string | null | undefined>;
+    string | null | undefined | Promise<string | null | undefined>;
 
   replace?: {
     handlers: (handlers: NileHandlers) => Any;

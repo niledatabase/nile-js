@@ -43,11 +43,7 @@ export type AuthenticatorSetupProps = {
 };
 
 export type EnrollmentError =
-  | 'setup'
-  | 'disable'
-  | 'parseSetup'
-  | 'parseDisable'
-  | null;
+  'setup' | 'disable' | 'parseSetup' | 'parseDisable' | null;
 
 export type UseMfaEnrollmentOptions = {
   method: MfaMethod;

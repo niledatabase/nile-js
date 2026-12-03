@@ -69,7 +69,7 @@ export const getUsername = (cfg: EnvConfig) => {
       if (url.username) {
         return decodeURIComponent(url.username);
       }
-    } catch (e) {
+    } catch {
       //ok to fail
     }
   }
@@ -83,7 +83,7 @@ export const getPassword = (cfg: EnvConfig) => {
   const logger = config.logger;
   const log = logProtector(logger);
   if (stringCheck(config?.password)) {
-    log && log('[config]').info('***');
+    log?.('[config]').info('***');
     return String(config?.password);
   }
 
@@ -100,7 +100,7 @@ export const getPassword = (cfg: EnvConfig) => {
       if (url.password) {
         return decodeURIComponent(url.password);
       }
-    } catch (e) {
+    } catch {
       // ok to fail
     }
   }
@@ -130,7 +130,7 @@ export const getDatabaseName = (cfg: EnvConfig) => {
       if (dbName) {
         return dbName;
       }
-    } catch (e) {
+    } catch {
       // ok to fail
     }
   }
@@ -176,7 +176,7 @@ export function getDbHost(cfg: EnvConfig) {
       const pgUrl = new URL(pg);
       info(`[NILEDB_POSTGRES_URL] ${pgUrl.hostname}`);
       return pgUrl.hostname;
-    } catch (e) {
+    } catch {
       // ok to fail
     }
   }
@@ -206,7 +206,7 @@ export function getDbPort(cfg: EnvConfig): number {
       if (pgUrl.port) {
         return Number(pgUrl.port);
       }
-    } catch (e) {
+    } catch {
       // ok to fail
     }
   }

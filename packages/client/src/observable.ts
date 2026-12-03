@@ -69,7 +69,6 @@ export function createObservableObject<T = Record<string, unknown>>(
   const eventTarget = new EventTarget();
   const listeners = new Map();
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const handler: ProxyHandler<any> = {
     set(target, key, value) {
       const prev = target[key];

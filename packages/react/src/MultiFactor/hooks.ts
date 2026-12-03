@@ -114,7 +114,7 @@ export const useMultiFactor = ({
       }
 
       setSetup(parsed);
-    } catch (cause) {
+    } catch {
       setErrorType('setup');
       setSetup(null);
     } finally {
@@ -149,7 +149,7 @@ export const useMultiFactor = ({
       }
 
       setSetup(parsed);
-    } catch (cause) {
+    } catch {
       setErrorType('disable');
     } finally {
       setIsRequestingDisable(false);

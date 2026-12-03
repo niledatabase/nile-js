@@ -28,9 +28,9 @@
     "start": "tsup --watch",
     "build": "tsup",
     "test": "jest",
-    "test:integration": "jest test/integration/",
-    "integration": "NODE_ENV=DEV jest test/integration/",
-    "lint": "eslint src"
+    "test:integration": "jest --config jest.integration.config.js",
+    "integration": "NODE_ENV=DEV jest --config jest.integration.config.js",
+    "lint": "yarn run -T eslint src"
   },
   "author": "jrea",
   "repository": {

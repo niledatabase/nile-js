@@ -99,9 +99,9 @@ export function componentFetch(
     Boolean(props?.fetchUrl) ||
     Boolean(
       opts &&
-        typeof opts === 'object' &&
-        'fetchUrl' in opts &&
-        (opts as { fetchUrl?: string }).fetchUrl
+      typeof opts === 'object' &&
+      'fetchUrl' in opts &&
+      (opts as { fetchUrl?: string }).fetchUrl
     );
   if (!hasExplicitFetchUrl && fetchUrl.startsWith('/')) {
     const auth: Authorizer | PartialAuthorizer | undefined =

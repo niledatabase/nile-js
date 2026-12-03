@@ -176,7 +176,7 @@ export function MultiFactorVerify({
       } else {
         setError('We ran into a problem verifying the code. Please try again.');
       }
-    } catch (cause) {
+    } catch {
       setError('We ran into a problem verifying the code. Please try again.');
     } finally {
       setIsSubmitting(false);

@@ -37,7 +37,7 @@ export function useResetPasswordMutation(params?: Params) {
         });
       },
       onSuccess: (data) => {
-        onSuccess && onSuccess(data);
+        onSuccess?.(data);
       },
       onError,
     },
@@ -84,7 +84,7 @@ export function useForgotPasswordMutation(params?: Params) {
         });
       },
       onSuccess: (data) => {
-        onSuccess && onSuccess(data);
+        onSuccess?.(data);
       },
       onError,
     },

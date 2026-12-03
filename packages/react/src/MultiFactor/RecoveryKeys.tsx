@@ -50,7 +50,7 @@ export default function RecoverKeys({
               try {
                 await navigator.clipboard.writeText(recoveryText);
                 setCopyState('copied');
-              } catch (cause) {
+              } catch {
                 setCopyState('error');
               }
             }}
@@ -80,7 +80,7 @@ export default function RecoverKeys({
                 link.click();
                 document.body.removeChild(link);
                 URL.revokeObjectURL(url);
-              } catch (cause) {
+              } catch {
                 onError(
                   'We were unable to download the recovery keys. Please try again.'
                 );

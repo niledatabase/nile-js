@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import pg, { PoolConfig } from 'pg';
 
 import { evictPool } from '../utils/Event';

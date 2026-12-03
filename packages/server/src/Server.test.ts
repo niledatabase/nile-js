@@ -210,7 +210,7 @@ describe('Server', () => {
         Boolean(cfg?.isScoped) && (!active || cfg?.boundStore !== active);
       const effectiveTenant = useOwn
         ? cfg?.context.tenantId
-        : active?.tenantId ?? cfg?.context.tenantId;
+        : (active?.tenantId ?? cfg?.context.tenantId);
       seenTenants.push(effectiveTenant);
       return {
         query: jest.fn(async () => ({ rows: [{ tenant: effectiveTenant }] })),

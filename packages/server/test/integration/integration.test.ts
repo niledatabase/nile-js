@@ -30,9 +30,17 @@ const tu = {
 };
 const specificTenantId = generateUUIDv7();
 
-describe('api integration', () => {
-  let nile = Nile(config);
+const hasIntegrationEnv = Boolean(
+  process.env.NILEDB_USER &&
+  process.env.NILEDB_PASSWORD &&
+  process.env.NILEDB_POSTGRES_URL &&
+  process.env.NILEDB_API_URL
+);
+const describeIntegration = hasIntegrationEnv ? describe : describe.skip;
+
+describeIntegration('api integration', () => {
   it('does api calls for the api sdk', async () => {
+    let nile = Nile(config);
     // debugging clean up
     await initialDebugCleanup(nile);
     // make this user for later

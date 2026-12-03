@@ -1,11 +1,11 @@
-import { defineConfig } from "tsup";
+import { defineConfig } from 'tsup';
 
 export default defineConfig({
   clean: true,
   minify: true,
-  target: "es2022",
+  target: 'es2022',
   sourcemap: true,
   dts: true,
-  format: ["esm", "cjs"],
-  external: ["elysia"],
+  format: ['esm', 'cjs'],
+  external: ['elysia'],
 });
