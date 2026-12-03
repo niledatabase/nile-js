@@ -3,6 +3,12 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [5.3.3-alpha.2](https://github.com/niledatabase/nile-js/compare/v5.3.3-alpha.1...v5.3.3-alpha.2) (2026-12-03)
+
+### Bug Fixes
+
+- **server,express:** harden cookie parsing, postgres URLs, 204 responses, and Express bodies ([446fbf3](https://github.com/niledatabase/nile-js/commit/446fbf3e83dba1e493bb57a0bc271507d5f7d80a)), closes [#1066](https://github.com/niledatabase/nile-js/issues/1066)
+
 ## [5.3.3-alpha.1](https://github.com/niledatabase/nile-js/compare/v5.3.3-alpha.0...v5.3.3-alpha.1) (2026-12-01)
 
 ### Bug Fixes

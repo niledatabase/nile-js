@@ -3,6 +3,22 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [5.3.3-alpha.2](https://github.com/niledatabase/nile-js/compare/v5.3.3-alpha.1...v5.3.3-alpha.2) (2026-12-03)
+
+### Bug Fixes
+
+- **client:** harden Authorizer, proxyLogger, SSR, headers, and URL parsing ([37564ce](https://github.com/niledatabase/nile-js/commit/37564ce450e2f7da0a39d87d74cb7df4d5fda7ad)), closes [#1062](https://github.com/niledatabase/nile-js/issues/1062)
+- **nextjs:** guard request scope, clear stale tenantId, support Next 16, add tests ([fc2df7a](https://github.com/niledatabase/nile-js/commit/fc2df7a7d024b2f982ef0c63610d32fdcb4ad629)), closes [#1061](https://github.com/niledatabase/nile-js/issues/1061)
+- **nextjs:** rethrow Next.js dynamic rendering signals in nextJsHeaders ([208668d](https://github.com/niledatabase/nile-js/commit/208668d996a6605f553588cd8d2d82a0965ca93f))
+- **react,client:** fix form a11y, SSO buttons, observable, and broadcast ([dd93757](https://github.com/niledatabase/nile-js/commit/dd93757ba70d4a59f4feec136a5b752b61c9f7bd)), closes [#1067](https://github.com/niledatabase/nile-js/issues/1067)
+- **react:** fix EmailSignInButton, SessionProvider, fetch utils, and components ([ff0d9c9](https://github.com/niledatabase/nile-js/commit/ff0d9c9e28dc4e314d841fd48932909ef4c201be)), closes [#1063](https://github.com/niledatabase/nile-js/issues/1063)
+- **server,client,react:** address review findings and scoped-context nesting ([2efb561](https://github.com/niledatabase/nile-js/commit/2efb56190c48624c4ba76107099a9d0b7284ef45))
+- **server,client,react:** fix swagger specs, dead files, and SDK ergonomics ([e32f795](https://github.com/niledatabase/nile-js/commit/e32f7955b7cb5c8563b066df791051b86e02359c)), closes [#1069](https://github.com/niledatabase/nile-js/issues/1069)
+- **server,express:** harden cookie parsing, postgres URLs, 204 responses, and Express bodies ([446fbf3](https://github.com/niledatabase/nile-js/commit/446fbf3e83dba1e493bb57a0bc271507d5f7d80a)), closes [#1066](https://github.com/niledatabase/nile-js/issues/1066)
+- **server:** avoid per-request Server leaks and origin corruption in handlers.withContext ([5c06332](https://github.com/niledatabase/nile-js/commit/5c0633247df4407f4509724828af355a388b7ccb)), closes [#1059](https://github.com/niledatabase/nile-js/issues/1059)
+- **server:** fix DB pool teardown, idle timeout race, and bounded LRU eviction ([5e8e060](https://github.com/niledatabase/nile-js/commit/5e8e060f3c7c7f4aae360d35bd65c4c223679341)), closes [#1058](https://github.com/niledatabase/nile-js/issues/1058)
+- **server:** fix secureCookies parsing, DELETE bodies, extensions, auth, users, and tenants bugs ([202176b](https://github.com/niledatabase/nile-js/commit/202176bb70e7bad601b0681dd133c567c7c9467d)), closes [#1060](https://github.com/niledatabase/nile-js/issues/1060)
+
 ## [5.3.3-alpha.1](https://github.com/niledatabase/nile-js/compare/v5.3.3-alpha.0...v5.3.3-alpha.1) (2026-12-01)
 
 ### Bug Fixes

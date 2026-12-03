@@ -3,6 +3,15 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [5.3.3-alpha.2](https://github.com/niledatabase/nile-js/compare/v5.3.3-alpha.1...v5.3.3-alpha.2) (2026-12-03)
+
+### Bug Fixes
+
+- **client:** harden Authorizer, proxyLogger, SSR, headers, and URL parsing ([37564ce](https://github.com/niledatabase/nile-js/commit/37564ce450e2f7da0a39d87d74cb7df4d5fda7ad)), closes [#1062](https://github.com/niledatabase/nile-js/issues/1062)
+- **react,client:** fix form a11y, SSO buttons, observable, and broadcast ([dd93757](https://github.com/niledatabase/nile-js/commit/dd93757ba70d4a59f4feec136a5b752b61c9f7bd)), closes [#1067](https://github.com/niledatabase/nile-js/issues/1067)
+- **server,client,react:** address review findings and scoped-context nesting ([2efb561](https://github.com/niledatabase/nile-js/commit/2efb56190c48624c4ba76107099a9d0b7284ef45))
+- **server,client,react:** fix swagger specs, dead files, and SDK ergonomics ([e32f795](https://github.com/niledatabase/nile-js/commit/e32f7955b7cb5c8563b066df791051b86e02359c)), closes [#1069](https://github.com/niledatabase/nile-js/issues/1069)
+
 ## [5.3.3-alpha.1](https://github.com/niledatabase/nile-js/compare/v5.3.3-alpha.0...v5.3.3-alpha.1) (2026-12-01)
 
 ### Bug Fixes

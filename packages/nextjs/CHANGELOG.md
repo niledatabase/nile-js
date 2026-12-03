@@ -3,6 +3,13 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [5.3.3-alpha.2](https://github.com/niledatabase/nile-js/compare/v5.3.3-alpha.1...v5.3.3-alpha.2) (2026-12-03)
+
+### Bug Fixes
+
+- **nextjs:** guard request scope, clear stale tenantId, support Next 16, add tests ([fc2df7a](https://github.com/niledatabase/nile-js/commit/fc2df7a7d024b2f982ef0c63610d32fdcb4ad629)), closes [#1061](https://github.com/niledatabase/nile-js/issues/1061)
+- **nextjs:** rethrow Next.js dynamic rendering signals in nextJsHeaders ([208668d](https://github.com/niledatabase/nile-js/commit/208668d996a6605f553588cd8d2d82a0965ca93f))
+
 ## [5.3.3-alpha.1](https://github.com/niledatabase/nile-js/compare/v5.3.3-alpha.0...v5.3.3-alpha.1) (2026-12-01)
 
 **Note:** Version bump only for package @niledatabase/nextjs
