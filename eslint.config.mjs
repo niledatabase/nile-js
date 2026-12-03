@@ -84,7 +84,10 @@ export default [
     },
   },
   {
-    files: ['apps/nextjs-kitchensink/scripts/**/*.{js,mjs}'],
+    files: [
+      'apps/nextjs-kitchensink/scripts/**/*.{js,mjs}',
+      'scripts/**/*.{js,mjs}',
+    ],
     rules: {
       'no-console': 'off',
     },

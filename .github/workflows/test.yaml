@@ -87,6 +87,29 @@ jobs:
       - name: Unit tests
         run: yarn test:${{ matrix.lib }}
 
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Enable Corepack
+        run: corepack enable
+
+      - name: Install Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: lts/*
+          cache: "yarn"
+
+      - name: Install deps
+        run: yarn install --immutable
+
+      - name: Build
+        run: yarn build
+
+      - name: Package install & consumer smoke tests
+        run: yarn test:smoke
+
   integration:
     if: (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository) && github.actor != 'dependabot[bot]'
     concurrency:
@@ -121,7 +144,7 @@ jobs:
 
   deploy:
     if: github.event_name == 'pull_request'
-    needs: [lint, typecheck, test]
+    needs: [lint, typecheck, test, smoke]
     runs-on: ubuntu-latest
     # Auto-deploy for trusted users (OWNER, MEMBER, COLLABORATOR)
     # Others will use the 'preview' environment which can have required reviewers
