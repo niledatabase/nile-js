@@ -36,7 +36,7 @@ export default function PUTER(configRoutes: Routes, config: Config) {
     const req = params[0] instanceof Request ? params[0] : null;
     if (!req) {
       error('Proxy requests failed, a Request object was not passed.');
-      return;
+      return new Response('Invalid request', { status: 400 });
     }
 
     // order matters for tenantInvites

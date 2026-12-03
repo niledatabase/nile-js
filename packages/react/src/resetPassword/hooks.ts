@@ -18,9 +18,8 @@ export function useResetPassword(params?: Params) {
     onError,
     onSuccess,
     redirect = false,
-    client: paramsClient,
   } = params ?? {};
-  const queryClient = useQueryClientOrDefault(client ?? paramsClient);
+  const queryClient = useQueryClientOrDefault(client);
   const mutation = useMutation(
     {
       mutationFn: async (_data: MutateFnParams) => {
@@ -62,9 +61,8 @@ export function useForgotPassword(params?: Params) {
     onError,
     onSuccess,
     redirect = false,
-    client: paramsClient,
   } = params ?? {};
-  const queryClient = useQueryClientOrDefault(client ?? paramsClient);
+  const queryClient = useQueryClientOrDefault(client);
   const mutation = useMutation(
     {
       mutationFn: async (_data: { password: string }) => {

@@ -4,23 +4,16 @@
  *   get:
  *     tags:
  *     - authentication
- *     summary: lists users in the tenant
- *     description: Returns information about the users within the tenant
- *       provided
+ *     summary: Initiates authentication sign-in
+ *     description: Initiates or returns the authentication sign-in flow
  *     operationId: signin
- *     parameters:
- *       - name: tenantId
- *         in: path
- *         required: true
- *         schema:
- *           type: string
  *     responses:
  *       "200":
- *         description: A list of users
- *         content:
- *           application/json:
- *             schema:
- *               $ref: '#/components/schemas/User'
+ *         description: Sign-in response
+ *         content: {}
+ *       "302":
+ *         description: Redirect to sign-in or callback URL
+ *         content: {}
  *       "404":
  *         description: Not found
  *         content: {}

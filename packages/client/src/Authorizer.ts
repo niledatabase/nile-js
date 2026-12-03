@@ -147,7 +147,6 @@ export default class Authorizer {
   }
 
   get baseUrl() {
-    this.#logger = logger(this);
     return this.state.baseUrl;
   }
 
@@ -484,7 +483,7 @@ export default class Authorizer {
       baseUrl?: string;
       providersUrl?: string;
       csrfUrl?: string;
-      init?: ResponseInit;
+      init?: RequestInit;
       fetchUrl?: string;
       resetUrl?: string;
       auth?: Authorizer | PartialAuthorizer;
@@ -612,7 +611,7 @@ export default class Authorizer {
   }
   async signUp(options: {
     baseUrl?: string;
-    init?: ResponseInit;
+    init?: RequestInit;
     fetchUrl?: string;
     newTenantName?: string;
     createTenant?: string | boolean;
@@ -705,7 +704,7 @@ export default class Authorizer {
 
   async forgotPassword(options: {
     baseUrl?: string;
-    init?: ResponseInit;
+    init?: RequestInit;
     fetchUrl?: string;
     password: string;
     auth?: Authorizer | PartialAuthorizer;
@@ -745,7 +744,7 @@ export default class Authorizer {
 
   async resetPassword(options: {
     baseUrl?: string;
-    init?: ResponseInit;
+    init?: RequestInit;
     fetchUrl?: string;
     email: string;
     password: string;

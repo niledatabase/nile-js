@@ -45,6 +45,7 @@ export {
   MultiFactorAuthenticator,
   MultiFactorEmail,
   MultiFactorChallenge,
+  MultiFactorVerify,
   storeMfaChallenge,
   readMfaChallenge,
   clearMfaChallenge,

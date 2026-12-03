@@ -1,4 +1,5 @@
-import { NileConfig } from './types';
+import { Extension, NileConfig } from './types';
+import { HEADER_ORIGIN, HEADER_SECURE_COOKIES } from './utils/constants';
 import { getTenantId } from './utils/Config/envVars';
 import { handlersWithContext } from './api/handlers/withContext';
 import DbManager from './db';
@@ -18,6 +19,8 @@ jest.mock('./utils/Logger', () => {
   return () => () => ({
     warn: mockWarn,
     debug: mockDebug,
+    error: jest.fn(),
+    info: jest.fn(),
     silly: jest.fn(),
   });
 });
@@ -61,6 +64,7 @@ describe('Server', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    mockGetConnection.mockImplementation(() => mockPool);
 
     config = {
       origin: 'http://localhost',
@@ -361,5 +365,103 @@ describe('Server', () => {
     const first = create();
     const second = create();
     expect(first).toBe(second);
+  });
+
+  it('forwards 3-arg callback overload in Server.query (#1069)', () => {
+    const cb = jest.fn();
+    server.query('SELECT $1', ['val'], cb);
+    expect(mockPool.query).toHaveBeenCalledWith('SELECT $1', ['val'], cb);
+  });
+
+  it('populates origin and secureCookies headers even when config.headers is omitted (#1069)', () => {
+    const s = new Server({
+      origin: 'https://app.example.com',
+      secureCookies: true,
+    });
+    const ctxHeaders = s.getContext().headers;
+    expect(ctxHeaders.get(HEADER_ORIGIN)).toBe('https://app.example.com');
+    expect(ctxHeaders.get(HEADER_SECURE_COOKIES)).toBe('true');
+  });
+
+  it('composes replace.handlers, clones config.extensions, and configures dynamically added extensions (#1069)', async () => {
+    const order: string[] = [];
+    const ext1: Extension = () => ({
+      id: 'ext-1',
+      onConfigure: () => {
+        order.push('configure-1');
+      },
+      replace: {
+        handlers: (handlers) => ({
+          ...handlers,
+          GET: async (req: Request) => {
+            order.push('get-1');
+            return handlers.GET(req);
+          },
+        }),
+      },
+    });
+    const ext2: Extension = () => ({
+      id: 'ext-2',
+      onConfigure: () => {
+        order.push('configure-2');
+      },
+      replace: {
+        handlers: (handlers) => ({
+          ...handlers,
+          GET: async (req: Request) => {
+            order.push('get-2');
+            return handlers.GET(req);
+          },
+        }),
+      },
+    });
+    const ext3: Extension = () => ({
+      id: 'ext-3',
+      onConfigure: () => {
+        order.push('configure-3');
+      },
+      replace: {
+        handlers: (handlers) => ({
+          ...handlers,
+          GET: async (req: Request) => {
+            order.push('get-3');
+            return handlers.GET(req);
+          },
+        }),
+      },
+    });
+
+    const callerExtensions = [ext1, ext2];
+    const s = new Server({
+      ...config,
+      extensions: callerExtensions,
+    });
+    s.extensions.add(ext3);
+    expect(callerExtensions).toHaveLength(2);
+    expect(order).toEqual(['configure-1', 'configure-2', 'configure-3']);
+
+    const res = (await s.handlers.GET(
+      'not-a-request' as unknown as Request
+    )) as Response;
+    expect(res).toBeInstanceOf(Response);
+    expect(res.status).toBe(400);
+    expect(order).toEqual([
+      'configure-1',
+      'configure-2',
+      'configure-3',
+      'get-3',
+      'get-2',
+      'get-1',
+    ]);
+  });
+
+  it('returns 400 Response from handlers when called without a Request (#1069)', async () => {
+    for (const method of ['GET', 'POST', 'PUT', 'DELETE'] as const) {
+      const res = (await server.handlers[method](
+        'invalid' as unknown as Request
+      )) as Response;
+      expect(res).toBeInstanceOf(Response);
+      expect(res.status).toBe(400);
+    }
   });
 });

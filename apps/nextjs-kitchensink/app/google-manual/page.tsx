@@ -39,10 +39,10 @@ export default async function GoogleManual({
                 app/google-manual/csrf/route.ts
               </TabsTrigger>
               <TabsTrigger value="providers">
-                app/google-manual/csrf/providers.ts
+                app/google-manual/providers/route.ts
               </TabsTrigger>
               <TabsTrigger value="callback">
-                app/google-manual/[...callback].ts
+                app/google-manual/[...callback]/route.ts
               </TabsTrigger>
             </TabsList>
             <TabsContent value="sso">
