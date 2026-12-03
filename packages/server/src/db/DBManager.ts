@@ -1,7 +1,6 @@
 import pg from 'pg';
 
 import { Config } from '../utils/Config';
-import { watchEvictPool } from '../utils/Event';
 import Logger from '../utils/Logger';
 import {
   getActiveContext,
@@ -11,10 +10,12 @@ import { assertValidUUID } from '../utils/uuid';
 
 import NileDatabase from './NileInstance';
 
+const DEFAULT_MAX_POOLS = 100;
+
 export default class DBManager {
   connections: Map<string, NileDatabase>;
   cleared: boolean;
-  private poolWatcherFn: (id: undefined | null | string) => void;
+  private maxPools: number;
 
   private makeId(
     tenantId?: string | undefined | null,
@@ -28,19 +29,25 @@ export default class DBManager {
     }
     return 'base';
   }
+
   constructor(config: Config) {
     this.cleared = false;
     this.connections = new Map();
-    this.poolWatcherFn = this.poolWatcher(config);
-    watchEvictPool(this.poolWatcherFn);
+    const configuredMax = Number(config.db?.maxPools);
+    this.maxPools =
+      Number.isFinite(configuredMax) && configuredMax >= 1
+        ? Math.floor(configuredMax)
+        : DEFAULT_MAX_POOLS;
   }
-  poolWatcher = (config: Config) => (id: undefined | null | string) => {
+
+  evict = (config: Config, id: undefined | null | string) => {
     const { info, warn } = Logger(config)('[DBManager]');
     if (id && this.connections.has(id)) {
       info(`Removing ${id} from db connection pool.`);
       const connection = this.connections.get(id);
-      connection?.shutdown();
+      // Remove from map BEFORE shutdown so concurrent getConnection() calls never receive an ending pool
       this.connections.delete(id);
+      void connection?.shutdown();
     } else {
       warn(`missed eviction of ${id}`);
     }
@@ -61,19 +68,53 @@ export default class DBManager {
     }
     const tenantId = assertValidUUID(rawContext.tenantId, 'tenantId');
     const userId = assertValidUUID(rawContext.userId, 'userId');
+    if (userId && !tenantId) {
+      throw new Error(
+        'Cannot scope database connection with userId without a tenantId in context'
+      );
+    }
     const id = this.makeId(tenantId, userId);
 
     const existing = this.connections.get(id);
     info(`# of instances: ${this.connections.size}`);
-    if (existing) {
+    if (existing && !existing.shuttingDown) {
       info(`returning existing ${id}`);
+      // Promote to most-recently-used in LRU order
+      this.connections.delete(id);
+      this.connections.set(id, existing);
       existing.startTimeout();
       return existing.pool;
     }
-    const newOne = new NileDatabase(config.db, config.logger, id, {
-      tenantId,
-      userId,
-    });
+    if (existing?.shuttingDown) {
+      this.connections.delete(id);
+    }
+
+    // Evict least-recently-used pools if at capacity
+    while (this.connections.size >= this.maxPools) {
+      const oldestId = this.connections.keys().next().value;
+      if (!oldestId) {
+        break;
+      }
+      const oldest = this.connections.get(oldestId);
+      this.connections.delete(oldestId);
+      void oldest?.shutdown();
+    }
+
+    const newOne = new NileDatabase(
+      config.db,
+      config.logger,
+      id,
+      {
+        tenantId,
+        userId,
+      },
+      (evictedId) => {
+        // Only delete if this exact instance is still stored under evictedId
+        if (this.connections.get(evictedId) === newOne) {
+          this.connections.delete(evictedId);
+        }
+      }
+    );
     this.connections.set(id, newOne);
     info(`created new ${id}`);
     info(`# of instances: ${this.connections.size}`);
@@ -83,13 +124,12 @@ export default class DBManager {
     return newOne.pool;
   };
 
-  clear = (config: Config) => {
+  clear = async (config: Config): Promise<void> => {
     const { info } = Logger(config)('[DBManager]');
     info(`Clearing all connections ${this.connections.size}`);
     this.cleared = true;
-    this.connections.forEach((connection) => {
-      connection.shutdown();
-    });
+    const active = Array.from(this.connections.values());
     this.connections.clear();
+    await Promise.allSettled(active.map((connection) => connection.shutdown()));
   };
 }

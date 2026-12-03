@@ -75,7 +75,11 @@ export enum ExtensionState {
   withTenantId = 'withTenantId',
   withUserId = 'withUserId',
 }
-export type NilePoolConfig = PoolConfig & { afterCreate?: AfterCreate };
+export type NilePoolConfig = PoolConfig & {
+  afterCreate?: AfterCreate;
+  /** Maximum number of tenant/user pools retained simultaneously (LRU evicted). Defaults to 100. */
+  maxPools?: number;
+};
 export type LoggerType = {
   info: (args: unknown | unknown[]) => void;
   warn: (args: unknown | unknown[]) => void;

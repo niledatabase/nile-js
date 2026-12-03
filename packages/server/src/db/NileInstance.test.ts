@@ -186,4 +186,109 @@ describe('nile instance', () => {
     expect(emitterClient.listenerCount('error')).toBe(0);
     await pool.end();
   });
+
+  it('does not destroy the tenant pool on individual SQL release errors or idle client errors (#1058)', async () => {
+    const config = makeConfig({ db: { idleTimeoutMillis: 60_000 } });
+    const db = new DBManager(config);
+    const pool = ctx.run({ tenantId: TENANT_UUID }, () =>
+      db.getConnection(config)
+    );
+    const endSpy = jest
+      .spyOn(pool, 'end')
+      .mockResolvedValue(undefined as never);
+
+    // Emit pg-pool 'release' with a SQL error (e.g. unique constraint 23505) and 'error'
+    pool.emit(
+      'release',
+      new Error('duplicate key value violates unique constraint')
+    );
+    pool.emit('error', new Error('idle client reset'));
+
+    expect(endSpy).not.toHaveBeenCalled();
+    expect(db.connections.has(TENANT_UUID)).toBe(true);
+    await db.clear(config);
+    expect(endSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('evicts from DBManager before ending pool, never calls pool.end() twice, and handles undefined/0 idleTimeoutMillis (#1058)', async () => {
+    jest.useFakeTimers();
+    try {
+      const config = makeConfig({ db: { idleTimeoutMillis: 100 } });
+      const db = new DBManager(config);
+      const pool = ctx.run({ tenantId: TENANT_UUID }, () =>
+        db.getConnection(config)
+      );
+
+      let mapHadPoolWhenEndCalled: boolean | undefined;
+      const endSpy = jest.spyOn(pool, 'end').mockImplementation((async () => {
+        mapHadPoolWhenEndCalled = db.connections.has(TENANT_UUID);
+      }) as unknown as typeof pool.end);
+
+      jest.advanceTimersByTime(100);
+      await Promise.resolve();
+
+      expect(mapHadPoolWhenEndCalled).toBe(false);
+      expect(db.connections.has(TENANT_UUID)).toBe(false);
+      expect(endSpy).toHaveBeenCalledTimes(1);
+
+      // Calling shutdown/clear again does not double-end
+      await db.clear(config);
+      expect(endSpy).toHaveBeenCalledTimes(1);
+
+      // idleTimeoutMillis: 0 disables timer eviction; undefined defaults to 30_000ms (never NaN/1ms)
+      const zeroCfg = makeConfig({ db: { idleTimeoutMillis: 0 } });
+      const zeroInstance = new NileDatabase(zeroCfg.db, zeroCfg.logger, 'zero');
+      expect(zeroInstance.timer).toBeUndefined();
+      await zeroInstance.shutdown();
+
+      const undefCfg = makeConfig({ db: { idleTimeoutMillis: undefined } });
+      const undefInstance = new NileDatabase(
+        undefCfg.db,
+        undefCfg.logger,
+        'undef'
+      );
+      const undefEndSpy = jest
+        .spyOn(undefInstance.pool, 'end')
+        .mockResolvedValue(undefined as never);
+      jest.advanceTimersByTime(1000);
+      expect(undefEndSpy).not.toHaveBeenCalled();
+      await undefInstance.shutdown();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('enforces bounded LRU maxPools and rejects userId without tenantId (#1058)', async () => {
+    const tenant1 = '11111111-1111-4111-8111-111111111111';
+    const tenant2 = '22222222-2222-4222-8222-222222222222';
+    const tenant3 = '33333333-3333-4333-8333-333333333333';
+    const config = makeConfig({ db: { maxPools: 2, idleTimeoutMillis: 0 } });
+    const db = new DBManager(config);
+
+    // Setting userId without tenantId throws instead of silently dropping userId
+    ctx.run({ userId: USER_UUID }, () => {
+      expect(() => db.getConnection(config)).toThrow(/tenantId/);
+    });
+
+    const p1 = ctx.run({ tenantId: tenant1 }, () => db.getConnection(config));
+    const p2 = ctx.run({ tenantId: tenant2 }, () => db.getConnection(config));
+    const end1 = jest.spyOn(p1, 'end').mockResolvedValue(undefined as never);
+    const end2 = jest.spyOn(p2, 'end').mockResolvedValue(undefined as never);
+
+    // Touch tenant1 to promote it in LRU so tenant2 becomes oldest
+    ctx.run({ tenantId: tenant1 }, () => db.getConnection(config));
+
+    // Adding tenant3 evicts tenant2 (LRU), keeping tenant1 and tenant3
+    ctx.run({ tenantId: tenant3 }, () => db.getConnection(config));
+    await Promise.resolve();
+
+    expect(db.connections.size).toBe(2);
+    expect(db.connections.has(tenant1)).toBe(true);
+    expect(db.connections.has(tenant2)).toBe(false);
+    expect(db.connections.has(tenant3)).toBe(true);
+    expect(end2).toHaveBeenCalledTimes(1);
+    expect(end1).not.toHaveBeenCalled();
+
+    await db.clear(config);
+  });
 });
