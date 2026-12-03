@@ -3,6 +3,13 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [5.3.3-alpha.3](https://github.com/niledatabase/nile-js/compare/v5.3.3-alpha.2...v5.3.3-alpha.3) (2026-12-03)
+
+### Bug Fixes
+
+- **packaging:** standardize exports, peerDependencies, and build order ([9e4dce5](https://github.com/niledatabase/nile-js/commit/9e4dce53e64e981cdc06e1a9d9d6c4e68dc7e7b3)), closes [#1064](https://github.com/niledatabase/nile-js/issues/1064)
+- **ts,packaging:** fix public types, tsconfigs, and workspace hygiene ([6a2d39f](https://github.com/niledatabase/nile-js/commit/6a2d39fc493e38e667aa48fcde677a924f776927)), closes [#1068](https://github.com/niledatabase/nile-js/issues/1068)
+
 ## [5.3.3-alpha.2](https://github.com/niledatabase/nile-js/compare/v5.3.3-alpha.1...v5.3.3-alpha.2) (2026-12-03)
 
 **Note:** Version bump only for package @niledatabase/nitro
