@@ -44,14 +44,19 @@ export interface SessionProviderProps {
   refetchWhenOffline?: false;
 }
 function useOnline() {
-  const [isOnline, setIsOnline] = React.useState(
-    typeof navigator !== 'undefined' ? navigator.onLine : false
-  );
-
-  const setOnline = () => setIsOnline(true);
-  const setOffline = () => setIsOnline(false);
+  const [isOnline, setIsOnline] = React.useState(true);
 
   React.useEffect(() => {
+    if (
+      typeof navigator !== 'undefined' &&
+      typeof navigator.onLine === 'boolean'
+    ) {
+      setIsOnline(navigator.onLine);
+    }
+
+    const setOnline = () => setIsOnline(true);
+    const setOffline = () => setIsOnline(false);
+
     window.addEventListener('online', setOnline);
     window.addEventListener('offline', setOffline);
 
@@ -173,23 +178,29 @@ export function useSession<R extends boolean>(
     throw new Error('React Context is unavailable in Server Components');
   }
 
-  // @ts-expect-error Satisfy TS if branch on line below
-  const value: SessionContextValue<R> = React.useContext(SessionContext);
+  const value = React.useContext(SessionContext) as
+    | SessionContextValue<R>
+    | undefined;
+
+  if (!value) {
+    throw new Error('useSession must be wrapped in a <SessionProvider />');
+  }
 
   const { required, onUnauthenticated } = options ?? {};
 
   const requiredAndNotLoading = required && value.status === 'unauthenticated';
+  const basePath = value.state?.basePath || auth.state.basePath || '/api';
 
   React.useEffect(() => {
-    if (requiredAndNotLoading) {
-      const url = `/api/auth/signin?${new URLSearchParams({
+    if (requiredAndNotLoading && typeof window !== 'undefined') {
+      const url = `${basePath}/auth/signin?${new URLSearchParams({
         error: 'SessionRequired',
         callbackUrl: window.location.href,
       })}`;
       if (onUnauthenticated) onUnauthenticated();
       else window.location.href = url;
     }
-  }, [requiredAndNotLoading, onUnauthenticated]);
+  }, [requiredAndNotLoading, onUnauthenticated, basePath]);
 
   if (requiredAndNotLoading) {
     return {
@@ -217,6 +228,10 @@ export function useSession<R extends boolean>(
  *
  * [Documentation](https://next-auth.js.org/getting-started/client#sessionprovider)
  */
+function isResponse(value: unknown): value is Response {
+  return typeof Response !== 'undefined' && value instanceof Response;
+}
+
 export function SessionProvider(props: SessionProviderProps) {
   if (!SessionContext) {
     throw new Error('React Context is unavailable in Server Components');
@@ -225,14 +240,12 @@ export function SessionProvider(props: SessionProviderProps) {
     children,
     refetchWhenOffline,
     refetchInterval,
-    refetchOnWindowFocus,
+    refetchOnWindowFocus = true,
   } = props;
   const state = useAuthorizerState();
 
   const providedSession =
-    props.session && !(props.session instanceof Response)
-      ? props.session
-      : undefined;
+    props.session && !isResponse(props.session) ? props.session : undefined;
 
   const session =
     state.session === undefined
@@ -243,7 +256,7 @@ export function SessionProvider(props: SessionProviderProps) {
     if (props.basePath) {
       auth.state.basePath = props.basePath;
     }
-    if (props.session && !(props.session instanceof Response)) {
+    if (props.session && !isResponse(props.session)) {
       auth.initialize({ baseUrl: props.baseUrl, session: props.session });
     } else {
       if (!auth.status) {
@@ -282,8 +295,6 @@ export function SessionProvider(props: SessionProviderProps) {
     const unsubscribe = broadcast.receive(() => auth.sync('storage'));
 
     return () => {
-      auth.state.lastSync = 0;
-      auth.state.session = undefined;
       unsubscribe();
       document.removeEventListener(
         'visibilitychange',

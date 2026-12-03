@@ -8,6 +8,7 @@ export default function ResetPasswordClientSide({ email }: { email: string }) {
   return (
     <div className="w-2xl mx-auto p-10">
       <PasswordResetForm
+        mode="forgot"
         defaultValues={{ email }}
         onSuccess={() => {
           setSuccess(true);

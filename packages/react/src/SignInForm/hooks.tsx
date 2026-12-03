@@ -35,8 +35,11 @@ export function useSignIn(params?: Props) {
           resetUrl,
           ...data,
         });
-        if (!res?.ok && res?.error) {
-          throw new Error(res.error);
+        if (redirect === false && !res) {
+          throw new Error('Sign in failed');
+        }
+        if (res && (!res.ok || res.error)) {
+          throw new Error(res.error ?? 'Sign in failed');
         }
         return res;
       },
