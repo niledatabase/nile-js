@@ -11,6 +11,6 @@ export default defineConfig([
     splitting: false,
     sourcemap: true,
     clean: true,
-    target: 'node20',
+    target: 'es2022',
   },
 ]);

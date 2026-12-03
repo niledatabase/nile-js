@@ -63,6 +63,38 @@ jobs:
             echo "changed=false" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Allow matching alpha peerDependencies in prerelease tarballs
+        if: github.ref_name != 'stable' && steps.version.outputs.changed == 'true'
+        run: |
+          node -e '
+            const fs = require("fs");
+            const pkgs = [
+              "packages/client",
+              "packages/server",
+              "packages/react",
+              "packages/express",
+              "packages/elysia",
+              "packages/nextjs",
+              "packages/nitro",
+            ];
+            for (const dir of pkgs) {
+              const file = `${dir}/package.json`;
+              const pkg = JSON.parse(fs.readFileSync(file, "utf8"));
+              if (!pkg.peerDependencies) continue;
+              let changed = false;
+              for (const [dep, range] of Object.entries(pkg.peerDependencies)) {
+                if (dep.startsWith("@niledatabase/") && !range.includes(pkg.version)) {
+                  pkg.peerDependencies[dep] = `${range} || ^${pkg.version}`;
+                  changed = true;
+                }
+              }
+              if (changed) {
+                fs.writeFileSync(file, JSON.stringify(pkg, null, 2) + "\n");
+                console.log(`Updated prerelease peerDependencies in ${file}`);
+              }
+            }
+          '
+
       - name: Publish to npm (OIDC Trusted Publishing)
         if: steps.version.outputs.changed == 'true'
         run: |
