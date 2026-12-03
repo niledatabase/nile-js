@@ -31,6 +31,7 @@ const SignOutButton = ({
   auth,
   init,
   loading: _loading,
+  type = 'button',
   asChild = false,
   onClick,
   children,
@@ -41,6 +42,7 @@ const SignOutButton = ({
   return (
     <Comp
       {...props}
+      {...(asChild ? {} : { type })}
       data-slot="signout-button"
       className={buttonVariants({ variant, size, className })}
       onClick={(e: React.MouseEvent<HTMLButtonElement>) => {
@@ -60,7 +62,7 @@ const SignOutButton = ({
         children
       ) : (
         <div className="flex flex-row gap-2 items-center">
-          <LogOut />
+          <LogOut aria-hidden="true" />
           {buttonText}
         </div>
       )}

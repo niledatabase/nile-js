@@ -5,7 +5,7 @@ import { useQueryClientOrDefault } from '../../lib/queryClient';
 
 import { Props } from './types';
 
-export function useEmailSignIn(params?: Props) {
+export function useEmailSignInMutation(params?: Props) {
   const {
     onSuccess,
     onError,
@@ -16,7 +16,7 @@ export function useEmailSignIn(params?: Props) {
     client,
   } = params ?? {};
   const queryClient = useQueryClientOrDefault(client);
-  const mutation = useMutation(
+  return useMutation(
     {
       mutationFn: async (_data) => {
         const d = { ..._data, callbackUrl, redirect };
@@ -33,5 +33,8 @@ export function useEmailSignIn(params?: Props) {
     },
     queryClient
   );
-  return mutation.mutate;
+}
+
+export function useEmailSignIn(params?: Props) {
+  return useEmailSignInMutation(params).mutate;
 }

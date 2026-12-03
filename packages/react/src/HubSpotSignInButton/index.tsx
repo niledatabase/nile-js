@@ -1,52 +1,21 @@
 'use client';
 
 import React from 'react';
-import { Slot } from '@radix-ui/react-slot';
-import { signIn } from '@niledatabase/client';
 
-import { cn } from '../../lib/utils';
-import { buttonVariants, ButtonProps } from '../../components/ui/button';
+import { ButtonProps } from '../../components/ui/button';
+import { SSOButton } from '../SSOButton';
 import { SSOButtonProps } from '../types';
 
-const HubSpotSignInButton = ({
-  callbackUrl,
-  className,
-  buttonText = 'Continue with HubSpot',
-  variant,
-  size,
-  init,
-  asChild = false,
-  auth,
-  fetchUrl,
-  baseUrl,
-  onClick,
-  ...props
-}: ButtonProps & SSOButtonProps) => {
-  const Comp = asChild ? Slot : 'button';
-  return (
-    <Comp
-      data-slot="hubspot-button"
-      className={cn(
-        buttonVariants({ variant, size, className }),
-        'bg-[#ff7a59] hover:bg-[#ff7a59] hover:bg-opacity-85 pl-[3px] text-white gap-4 transition-colors shadow-md'
-      )}
-      onClick={async (e) => {
-        const res = await signIn('hubspot', {
-          callbackUrl,
-          init,
-          auth,
-          fetchUrl,
-          baseUrl,
-        });
-        onClick && onClick(e, res);
-      }}
-      {...props}
-    >
-      <Icon />
-      {buttonText}
-    </Comp>
-  );
-};
+const HubSpotSignInButton = (props: ButtonProps & SSOButtonProps) => (
+  <SSOButton
+    provider="hubspot"
+    dataSlot="hubspot-button"
+    defaultButtonText="Continue with HubSpot"
+    providerClassName="bg-[#ff7a59] hover:bg-[#ff7a59] hover:bg-opacity-85 pl-[3px] text-white gap-4 transition-colors shadow-md"
+    icon={<Icon />}
+    {...props}
+  />
+);
 
 HubSpotSignInButton.displayName = 'HubSpotSignInButton';
 export default HubSpotSignInButton;
@@ -54,6 +23,8 @@ export default HubSpotSignInButton;
 const Icon = () => {
   return (
     <svg
+      aria-hidden="true"
+      focusable="false"
       className="w-5 h-5 ml-3"
       viewBox="6.20856283 .64498824 244.26943717 251.24701176"
       xmlns="http://www.w3.org/2000/svg"

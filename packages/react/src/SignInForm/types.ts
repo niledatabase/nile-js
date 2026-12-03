@@ -25,6 +25,7 @@ export type Props = ComponentFetchProps & {
   resetUrl?: string;
   client?: QueryClient;
   className?: string;
+  buttonText?: string;
   baseUrl?: string;
   fetchUrl?: string;
   redirect?: boolean;

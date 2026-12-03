@@ -114,11 +114,11 @@ describe('SessionProvider reactivity', () => {
     await act(async () => {
       window.dispatchEvent(
         new StorageEvent('storage', {
-          key: 'nextauth.message',
+          key: 'nileauth.message',
           newValue: JSON.stringify({
             event: 'session',
             data: { trigger: 'getSession' },
-            timestamp: Math.floor(Date.now() / 1000),
+            timestamp: Date.now(),
           }),
         })
       );

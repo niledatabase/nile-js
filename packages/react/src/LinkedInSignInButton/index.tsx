@@ -1,52 +1,21 @@
 'use client';
 
 import React from 'react';
-import { Slot } from '@radix-ui/react-slot';
-import { signIn } from '@niledatabase/client';
 
-import { cn } from '../../lib/utils';
-import { buttonVariants, ButtonProps } from '../../components/ui/button';
+import { ButtonProps } from '../../components/ui/button';
+import { SSOButton } from '../SSOButton';
 import { SSOButtonProps } from '../types';
 
-const LinkedInSignInButton = ({
-  callbackUrl,
-  className,
-  buttonText = 'Continue with LinkedIn',
-  variant,
-  size,
-  asChild = false,
-  init,
-  auth,
-  fetchUrl,
-  baseUrl,
-  onClick,
-  ...props
-}: ButtonProps & SSOButtonProps) => {
-  const Comp = asChild ? Slot : 'button';
-  return (
-    <Comp
-      data-slot="linkedin-button"
-      className={cn(
-        buttonVariants({ variant, size, className }),
-        'bg-[#0288D1] hover:bg-[#0288D1] pl-[3px] hover:bg-opacity-85 gap-4 transition-colors shadow-md text-white'
-      )}
-      onClick={async (e) => {
-        const res = await signIn('linkedin', {
-          callbackUrl,
-          init,
-          auth,
-          fetchUrl,
-          baseUrl,
-        });
-        onClick && onClick(e, res);
-      }}
-      {...props}
-    >
-      <Icon />
-      {buttonText}
-    </Comp>
-  );
-};
+const LinkedInSignInButton = (props: ButtonProps & SSOButtonProps) => (
+  <SSOButton
+    provider="linkedin"
+    dataSlot="linkedin-button"
+    defaultButtonText="Continue with LinkedIn"
+    providerClassName="bg-[#0288D1] hover:bg-[#0288D1] pl-[3px] hover:bg-opacity-85 gap-4 transition-colors shadow-md text-white"
+    icon={<Icon />}
+    {...props}
+  />
+);
 
 LinkedInSignInButton.displayName = 'LinkedInSignInButton';
 export default LinkedInSignInButton;
@@ -54,6 +23,8 @@ export default LinkedInSignInButton;
 const Icon = () => {
   return (
     <svg
+      aria-hidden="true"
+      focusable="false"
       xmlns="http://www.w3.org/2000/svg"
       viewBox="0 0 48 48"
       className="w-6 h-6 ml-3"

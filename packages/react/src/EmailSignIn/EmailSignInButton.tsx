@@ -50,6 +50,7 @@ const EmailSignInButton = ({
   auth,
   init,
   loading: _loading,
+  type = 'button',
   onClick,
   children,
   ...props
@@ -59,6 +60,7 @@ const EmailSignInButton = ({
   return (
     <Comp
       {...props}
+      {...(asChild ? {} : { type })}
       className={cn(buttonVariants({ variant, size, className }))}
       data-slot="email-signin-button"
       onClick={async (e: React.MouseEvent<HTMLButtonElement, MouseEvent>) => {
@@ -85,7 +87,7 @@ const EmailSignInButton = ({
         children
       ) : (
         <div className="flex flex-row gap-2 items-center">
-          <Mail />
+          <Mail aria-hidden="true" />
           {buttonText}
         </div>
       )}
