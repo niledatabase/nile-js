@@ -1,5 +1,4 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import type { IncomingMessage } from 'http';
 
 export interface SignInResponse {
   data?: {
@@ -7,8 +6,8 @@ export interface SignInResponse {
     method: 'authenticator' | 'email';
     otpauthUrl: string;
     scope: 'setup' | 'challenge';
-    secret: 'string';
-    token: 'string';
+    secret: string;
+    token: string;
   };
   error: string | null;
   status: number;
@@ -124,9 +123,16 @@ export type PartialAuthorizer = null | {
   requestInit?: RequestInit | undefined;
 };
 
+export interface RequestLike {
+  headers?: Record<string, string | string[] | undefined>;
+  body?: any;
+  url?: string;
+  method?: string;
+}
+
 export interface CtxOrReq {
-  req?: Partial<IncomingMessage> & { body?: any };
-  ctx?: { req: Partial<IncomingMessage> & { body?: any } };
+  req?: RequestLike;
+  ctx?: { req?: RequestLike };
 }
 
 export interface SignOutParams<R extends boolean = true> {
