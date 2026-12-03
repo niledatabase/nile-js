@@ -45,10 +45,7 @@ export default async function route(req: Request, config: Config) {
       });
     }
 
-    return new Response(res.body, {
-      status: res.status ?? 502,
-      headers: res.headers,
-    });
+    return res;
   } catch (e) {
     error('an error has occurred', {
       message: e instanceof Error ? e.message : String(e),

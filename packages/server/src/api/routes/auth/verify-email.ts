@@ -24,10 +24,7 @@ export default async function route(req: Request, config: Config) {
       headers: res?.headers,
     });
   }
-  return new Response(res?.body, {
-    status: res?.status,
-    headers: res?.headers,
-  });
+  return res;
 }
 export function matches(configRoutes: Routes, request: Request): boolean {
   return urlMatches(request.url, configRoutes[key]);

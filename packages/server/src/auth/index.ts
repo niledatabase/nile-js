@@ -671,82 +671,105 @@ export default class Auth {
   }
 }
 
+function extractNamedCookie(
+  headers: Headers | undefined | void,
+  baseName: string
+): string | undefined {
+  if (!headers) {
+    return undefined;
+  }
+  const allowedNames = new Set([baseName, `__Secure-${baseName}`]);
+
+  let setCookies: string[] = [];
+  if (typeof headers.getSetCookie === 'function') {
+    setCookies = headers.getSetCookie();
+  } else {
+    const rawSetCookie = headers.get('set-cookie');
+    if (rawSetCookie) {
+      setCookies = [rawSetCookie];
+    }
+  }
+
+  for (const raw of setCookies) {
+    const candidates = raw.split(/,\s*(?=[^;,\s]+=)/);
+    for (const candidate of candidates) {
+      for (const segment of candidate.split(/;\s*/)) {
+        const trimmed = segment.trim();
+        if (!trimmed) continue;
+        const eqIdx = trimmed.indexOf('=');
+        if (eqIdx <= 0) continue;
+        const name = trimmed.slice(0, eqIdx).trim();
+        if (allowedNames.has(name)) {
+          return trimmed;
+        }
+      }
+    }
+  }
+
+  const cookieHeader = headers.get('cookie');
+  if (!cookieHeader) {
+    return undefined;
+  }
+  for (const part of cookieHeader.split(/;\s*/)) {
+    const trimmed = part.trim();
+    if (!trimmed) continue;
+    const eqIdx = trimmed.indexOf('=');
+    if (eqIdx <= 0) continue;
+    const name = trimmed.slice(0, eqIdx).trim();
+    if (allowedNames.has(name)) {
+      return trimmed;
+    }
+  }
+
+  return undefined;
+}
+
 /**
  * Extract the CSRF cookie from a set of headers.
  */
 export function parseCSRF(headers?: Headers) {
-  let cookie = headers?.get('set-cookie');
-  if (!cookie) {
-    cookie = headers?.get('cookie');
-  }
-  if (!cookie) {
-    return undefined;
-  }
-  const [, token] = /((__Secure-)?nile\.csrf-token=[^;]+)/.exec(cookie) ?? [];
-  return token;
+  return extractNamedCookie(headers, 'nile.csrf-token');
 }
 
 /**
  * Extract the callback cookie from a set of headers.
  */
 export function parseCallback(headers?: Headers) {
-  let cookie = headers?.get('set-cookie');
-  if (!cookie) {
-    cookie = headers?.get('cookie');
-  }
-  if (!cookie) {
-    return undefined;
-  }
-  const [, token] = /((__Secure-)?nile\.callback-url=[^;]+)/.exec(cookie) ?? [];
-  return token;
+  return extractNamedCookie(headers, 'nile.callback-url');
 }
 
 /**
  * Extract the session token cookie from a set of headers.
  */
 export function parseToken(headers?: Headers) {
-  let authCookie = headers?.get('set-cookie');
-  if (!authCookie) {
-    authCookie = headers?.get('cookie');
-  }
-  if (!authCookie) {
-    return undefined;
-  }
-  const [, token] =
-    /((__Secure-)?nile\.session-token=[^;]+)/.exec(authCookie) ?? [];
-  return token;
+  return extractNamedCookie(headers, 'nile.session-token');
 }
 /**
  * Internal helper for the password reset flow.
  */
 export function parseResetToken(headers: Headers | void): string | void {
-  let authCookie = headers?.get('set-cookie');
-  if (!authCookie) {
-    authCookie = headers?.get('cookie');
-  }
-  if (!authCookie) {
-    return undefined;
-  }
-  const [, token] = /((__Secure-)?nile\.reset=[^;]+)/.exec(authCookie) ?? [];
-  return token;
+  return extractNamedCookie(headers, 'nile.reset');
 }
 
 /**
  * Extract the tenantId cookie from a set of headers.
  */
 export function parseTenantId(headers?: Headers) {
-  let authCookie = headers?.get('set-cookie');
-  if (!authCookie) {
-    authCookie = headers?.get('cookie');
-  }
-  if (!authCookie) {
+  if (!headers) {
     return undefined;
   }
-  const [, token] =
-    /((__Secure-)?nile\.tenant-id=[^;]+)/.exec(authCookie) ?? [];
+  const hasCookieHeader =
+    (typeof headers.getSetCookie === 'function' &&
+      headers.getSetCookie().length > 0) ||
+    Boolean(headers.get('set-cookie')) ||
+    Boolean(headers.get('cookie'));
+  if (!hasCookieHeader) {
+    return undefined;
+  }
+  const token = extractNamedCookie(headers, 'nile.tenant-id');
   if (token) {
-    const [, tenantId] = token.split('=');
-    return tenantId;
+    const eqIdx = token.indexOf('=');
+    return eqIdx >= 0 ? token.slice(eqIdx + 1) : '';
   }
   return null;
 }

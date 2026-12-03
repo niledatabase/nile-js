@@ -4,6 +4,8 @@ import GETTER from '../../handlers/GET';
 import POSTER from '../../handlers/POST';
 import PUTTER from '../../handlers/PUT';
 import callbackRoute, { fetchCallback } from '../../routes/auth/callback';
+import { parseTenantId, parseToken } from '../../../auth';
+import { getTenantFromHttp } from '../../../utils/fetch';
 import { fetchTenants } from '../../routes/tenants';
 
 import { appRoutes, isUUID, matchRoutePattern, urlMatches } from './index';
@@ -307,5 +309,49 @@ describe('routing, URLs, and Config.paths (#1048)', () => {
     expect(res.status).toBe(413);
     // Stream aborted early once >4096 bytes were read, well before 20 chunks
     expect(chunksEmitted).toBeLessThan(10);
+  });
+
+  it('parses exact cookie names without prefix collision or whitespace assumptions, handles 204 callback, and preserves PUT invite body (#1066)', async () => {
+    const h = new Headers();
+    h.append('set-cookie', 'foo_nile.session-token=fake; Path=/');
+    h.append('set-cookie', 'nile.session-token=real=tok==; Path=/; HttpOnly');
+    expect(parseToken(h)).toBe('nile.session-token=real=tok==');
+
+    const noSpaceCookies = new Headers({
+      cookie: `a=1;foo_nile.tenant-id=wrong;nile.tenant-id=${TENANT_ID}`,
+    });
+    expect(parseTenantId(noSpaceCookies)).toBe(TENANT_ID);
+    expect(getTenantFromHttp(noSpaceCookies)).toBe(TENANT_ID);
+
+    // 204 No Content from upstream callback must not crash new Response(body, { status: 204 })
+    global.fetch = jest.fn(async () => new Response(null, { status: 204 }));
+    const config = makeConfig();
+    const res204 = await callbackRoute(
+      new Request('http://localhost:3000/api/auth/callback/google?code=1'),
+      config
+    );
+    expect(res204.status).toBe(204);
+
+    // PUT /api/tenants/{id}/invite?extra=1 preserves actual PUT body instead of overwriting with searchParams
+    let sentBody: unknown;
+    global.fetch = jest.fn(async (_url, init) => {
+      sentBody = init?.body;
+      return new Response(null, { status: 204 });
+    });
+    const PUT = PUTTER(appRoutes(), config);
+    const putInviteRes = (await PUT(
+      new Request(
+        `http://localhost:3000/api/tenants/${TENANT_ID}/invite?extra=1`,
+        {
+          method: 'PUT',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ identifier: 'a@b.com', token: 'inv-tok' }),
+        }
+      )
+    )) as Response;
+    expect(putInviteRes.status).toBe(204);
+    expect(sentBody).toBe(
+      JSON.stringify({ identifier: 'a@b.com', token: 'inv-tok' })
+    );
   });
 });

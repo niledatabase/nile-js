@@ -234,13 +234,8 @@ const express = (
             res.send('');
           }
         } else {
-          let body: unknown;
-          try {
-            body = await response.clone().json();
-          } catch {
-            body = await response.text();
-          }
-          typeof body === 'string' ? res.send(body) : res.json(body ?? {});
+          const buf = Buffer.from(await response.arrayBuffer());
+          res.send(buf);
         }
       }
 

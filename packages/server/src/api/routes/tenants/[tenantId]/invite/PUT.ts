@@ -49,7 +49,7 @@ export async function PUT(
     return new Response('Invalid tenantId', { status: 400 });
   }
   // this came as a get request, convert it to a put
-  if (yurl.searchParams.size > 0) {
+  if (init.request.method === 'GET' && yurl.searchParams.size > 0) {
     init.body = new URLSearchParams(yurl.searchParams).toString();
   }
   init.method = 'PUT';
@@ -63,8 +63,5 @@ export async function PUT(
       headers: res?.headers,
     });
   }
-  return new Response(res?.body, {
-    status: res?.status,
-    headers: res?.headers,
-  });
+  return res;
 }
