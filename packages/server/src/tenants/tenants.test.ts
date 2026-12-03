@@ -98,6 +98,23 @@ describe('Tenants class', () => {
       expect(result).toEqual({ id: 't1', name: 'Tenant 1' });
     });
 
+    it('supports { id } payload via #handleContext and guards null inputs (#1060)', async () => {
+      (fetchTenantUser as jest.Mock).mockResolvedValue(mockResponse);
+
+      const tenants = new Tenants(new Config(config));
+      const result = await tenants.addMember({ id: 'u-from-id' });
+      expect(fetchTenantUser).toHaveBeenCalledWith(expect.anything(), 'PUT');
+      expect(result).toEqual({ id: 't1', name: 'Tenant 1' });
+
+      // leaveTenant bails out cleanly when fetchMe returns non-ok Response
+      const unauth = new Response('Unauthorized', { status: 401 });
+      (fetchMe as jest.Mock).mockResolvedValueOnce(unauth);
+      (fetchTenantUser as jest.Mock).mockClear();
+      const leaveRes = await tenants.leaveTenant('t1');
+      expect(leaveRes).toBe(unauth);
+      expect(fetchTenantUser).not.toHaveBeenCalled();
+    });
+
     it('returns raw response when requested', async () => {
       (fetchTenantUser as jest.Mock).mockResolvedValue(mockResponse);
 

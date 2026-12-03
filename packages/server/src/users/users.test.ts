@@ -99,4 +99,26 @@ describe('Users class', () => {
       expect(result).toEqual(mockResponse);
     });
   });
+
+  describe('verifySelf()', () => {
+    it('supports bypassEmail: true without throwing when callbackUrl cookie is absent (#1060)', async () => {
+      (fetchMe as jest.Mock)
+        .mockResolvedValueOnce(mockResponse) // getSelf
+        .mockResolvedValueOnce(mockResponse); // updateSelf PUT
+
+      const cfg = new Config({
+        ...config,
+        origin: 'https://app.example.com',
+      });
+      const users = new Users(cfg);
+      const result = await users.verifySelf({ bypassEmail: true });
+
+      expect(result).toEqual({ id: 'u1', name: 'User 1' });
+      expect(fetchMe).toHaveBeenCalledWith(
+        cfg,
+        'PUT',
+        JSON.stringify({ emailVerified: true })
+      );
+    });
+  });
 });

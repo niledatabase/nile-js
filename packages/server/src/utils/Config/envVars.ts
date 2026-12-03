@@ -33,8 +33,16 @@ export const getSecureCookies = (cfg: EnvConfig) => {
   if (config?.secureCookies != null) {
     return config?.secureCookies;
   }
-  if (stringCheck(process.env.NILEDB_SECURECOOKIES)) {
-    return Boolean(process.env.NILEDB_SECURECOOKIES);
+  const envSecure = stringCheck(process.env.NILEDB_SECURECOOKIES);
+  if (envSecure !== undefined) {
+    const normalized = envSecure.trim().toLowerCase();
+    if (normalized === 'false' || normalized === '0') {
+      return false;
+    }
+    if (normalized === 'true' || normalized === '1') {
+      return true;
+    }
+    return Boolean(envSecure);
   }
   return undefined;
 };

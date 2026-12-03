@@ -134,12 +134,20 @@ export default class Users {
     rawResponse = false
   ): Promise<T> {
     return withNileContext(this.#config, async () => {
+      const isRaw = rawResponse || options === true;
       const bypassEmail =
-        typeof options === 'object' && options?.bypassEmail === true;
-      const callbackUrl = fQUrl(
-        defaultCallbackUrl().callbackUrl,
-        typeof options === 'object' ? String(options.callbackUrl) : '/'
-      );
+        options !== null &&
+        typeof options === 'object' &&
+        options.bypassEmail === true;
+
+      const requestedPath =
+        options !== null &&
+        typeof options === 'object' &&
+        typeof options.callbackUrl === 'string'
+          ? options.callbackUrl
+          : '/';
+
+      const fallbackOrigin = this.#config.origin ?? this.#config.serverOrigin;
 
       let res;
 
@@ -148,7 +156,12 @@ export default class Users {
         if (me instanceof Response) {
           return me as T;
         }
-        res = await verifyEmailAddress(this.#config, me, String(callbackUrl));
+        const callbackUrl = fQUrl(
+          defaultCallbackUrl().callbackUrl,
+          requestedPath,
+          fallbackOrigin
+        );
+        res = await verifyEmailAddress(this.#config, me, callbackUrl);
         return res as T;
       } catch (e) {
         if (!bypassEmail) {
@@ -167,7 +180,7 @@ export default class Users {
         this.#logger?.info(
           'bypassing email requirements for email verification'
         );
-        res = this.updateSelf({ emailVerified: true }, rawResponse);
+        res = await this.updateSelf({ emailVerified: true }, isRaw);
       }
 
       return res as T;

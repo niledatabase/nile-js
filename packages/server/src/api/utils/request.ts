@@ -109,14 +109,15 @@ export default async function request(
   }
   const params = { ...init };
 
+  const lowerMethod = params.method?.toLowerCase();
+  const bodyStream = _init.body ?? _init.request?.body ?? request.body;
+
   if (
-    params.method?.toLowerCase() === 'post' ||
-    params.method?.toLowerCase() === 'put'
+    lowerMethod === 'post' ||
+    lowerMethod === 'put' ||
+    (lowerMethod === 'delete' && bodyStream != null)
   ) {
     try {
-      updatedHeaders.set('content-type', 'application/json');
-
-      const bodyStream = _init.body ?? _init.request?.body ?? request.body;
       let bodyText: string;
 
       if (bodyStream === request.body) {
@@ -129,12 +130,18 @@ export default async function request(
         bodyText = await new Response(bodyStream).text();
       }
 
-      // try to parse JSON, fallback to text if not
-      try {
-        params.body = JSON.stringify(JSON.parse(bodyText));
-      } catch {
-        updatedHeaders.set('content-type', 'application/x-www-form-urlencoded');
-        params.body = bodyText;
+      if (lowerMethod !== 'delete' || bodyText.length > 0) {
+        updatedHeaders.set('content-type', 'application/json');
+        // try to parse JSON, fallback to text if not
+        try {
+          params.body = JSON.stringify(JSON.parse(bodyText));
+        } catch {
+          updatedHeaders.set(
+            'content-type',
+            'application/x-www-form-urlencoded'
+          );
+          params.body = bodyText;
+        }
       }
     } catch (e) {
       error('Failed to parse request body');

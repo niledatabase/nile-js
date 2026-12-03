@@ -134,6 +134,91 @@ describe('bindHandleOnRequest', () => {
       expect(params.headers.get('cookie')).toBe('session=123; auth=456');
     });
   });
+
+  it('avoids literal "null" tenant header, preserves "=" in cookies, logs errors, guards null config, and chains onResponse (#1060)', async () => {
+    const warnMock = jest.fn();
+    config = new Config({
+      logger: () => ({
+        debug: mockDebug,
+        info: jest.fn(),
+        warn: warnMock,
+        error: jest.fn(),
+        silly: jest.fn(),
+      }),
+      extensions: [],
+    });
+
+    await ctx.run({}, async () => {
+      const factory1 = jest.fn(() => ({
+        id: 'ext-1',
+        onRequest: async (_req: Request, c: typeof ctx) => {
+          c.set({
+            tenantId: 'tenant-xyz',
+            headers: new Headers({
+              cookie: 'jwt=abc==def',
+              'x-custom': 'preserved',
+            }),
+          });
+        },
+        onResponse: async (p: { response: Response }) => {
+          const nextHeaders = new Headers(p.response.headers);
+          nextHeaders.set('x-ext-1', 'ran');
+          return new Response(await p.response.clone().text(), {
+            status: p.response.status,
+            headers: nextHeaders,
+          });
+        },
+      }));
+
+      const factory2 = jest.fn(() => ({
+        id: 'ext-2',
+        onRequest: async () => {
+          throw new Error('boom-ext');
+        },
+        onResponse: async (p: { response: Response }) => {
+          const nextHeaders = new Headers(p.response.headers);
+          nextHeaders.set('x-ext-2', 'chained');
+          return new Response(await p.response.clone().text(), {
+            status: p.response.status,
+            headers: nextHeaders,
+          });
+        },
+      }));
+
+      config.extensions = [
+        factory1 as unknown as Extension,
+        factory2 as unknown as Extension,
+      ];
+      const handler = bindRunExtensions(mockServer);
+
+      const reqParams = {
+        headers: new Headers({ cookie: 'orig=1' }),
+      };
+
+      // Passing null as second param must not crash getRequestConfig
+      await handler(ExtensionState.onRequest, config, [reqParams, null], {
+        request: new Request('http://test'),
+      });
+
+      expect(reqParams.headers.get(TENANT_COOKIE)).toBe('tenant-xyz');
+      expect(reqParams.headers.get('x-custom')).toBe('preserved');
+      expect(reqParams.headers.get('cookie')).toContain('jwt=abc==def');
+      expect(reqParams.headers.get('cookie')).toContain('orig=1');
+      expect(warnMock).toHaveBeenCalledWith(
+        'ext-2 onRequest failed',
+        expect.objectContaining({ message: 'boom-ext' })
+      );
+
+      const chained = (await handler(ExtensionState.onResponse, config, {
+        response: new Response('ok', { status: 200 }),
+      })) as Response;
+      expect(chained.headers.get('x-ext-1')).toBe('ran');
+      expect(chained.headers.get('x-ext-2')).toBe('chained');
+      // Each extension factory instantiated once per Server instance
+      expect(factory1).toHaveBeenCalledTimes(1);
+      expect(factory2).toHaveBeenCalledTimes(1);
+    });
+  });
 });
 
 describe('buildExtensionConfig', () => {

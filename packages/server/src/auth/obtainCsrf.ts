@@ -2,7 +2,36 @@ import { fetchCsrf } from '../api/routes/auth/csrf';
 import { Config } from '../utils/Config';
 import { ctx } from '../api/utils/request-context';
 
-import { parseCallback, parseCSRF, parseToken } from '.';
+import { parseCSRF } from '.';
+
+function extractCookiePairs(headers: Headers): Map<string, string> {
+  const map = new Map<string, string>();
+  const cookieHeader = headers.get('cookie');
+  if (cookieHeader) {
+    for (const part of cookieHeader.split(/;\s*/)) {
+      if (!part) continue;
+      const eqIdx = part.indexOf('=');
+      if (eqIdx <= 0) continue;
+      const key = part.slice(0, eqIdx).trim();
+      const val = part.slice(eqIdx + 1).trim();
+      if (key) {
+        map.set(key, val);
+      }
+    }
+  }
+  return map;
+}
+
+function extractSetCookies(headers: Headers): string[] {
+  if (typeof headers.getSetCookie === 'function') {
+    const list = headers.getSetCookie();
+    if (list.length > 0) {
+      return list;
+    }
+  }
+  const single = headers.get('set-cookie');
+  return single ? [single] : [];
+}
 
 export default async function obtainCsrf<T = Response | { csrfToken: string }>(
   config: Config,
@@ -10,48 +39,37 @@ export default async function obtainCsrf<T = Response | { csrfToken: string }>(
 ) {
   const { headers } = ctx.get();
   const res = await fetchCsrf(config);
-  // we're gonna use it, so set the headers now.
   const csrfCook = parseCSRF(res.headers);
 
-  // prefer the csrf from the headers over the saved one
-  if (csrfCook) {
-    const [, value] = csrfCook.split('=');
-    const [token] = decodeURIComponent(value).split('|');
-
-    const setCookie = res.headers.get('set-cookie');
-    if (setCookie) {
-      const cookie = [
-        csrfCook,
-        parseCallback(res.headers) ?? parseCallback(headers),
-        parseToken(res.headers) ?? parseToken(headers),
-      ]
-        .filter(Boolean)
-        .join('; ');
-      headers.set('cookie', cookie);
-      ctx.set({ headers });
+  // Merge new response cookies into existing request cookies without dropping
+  // nile.tenant-id, nile.reset, session tokens, or app cookies.
+  const mergedCookies = extractCookiePairs(headers);
+  for (const setCookie of extractSetCookies(res.headers)) {
+    const pair = setCookie.split(';')[0];
+    const eqIdx = pair.indexOf('=');
+    if (eqIdx <= 0) continue;
+    const key = pair.slice(0, eqIdx).trim();
+    const val = pair.slice(eqIdx + 1).trim();
+    if (key) {
+      mergedCookies.set(key, val);
     }
-    if (!rawResponse) {
-      return { csrfToken: token };
-    }
-  } else {
-    // for csrf, preserve the existing cookies
-    const existingCookie = headers.get('cookie');
-    const cookieParts = [];
-    if (existingCookie) {
-      cookieParts.push(parseToken(headers), parseCallback(headers));
-    }
-    if (csrfCook) {
-      cookieParts.push(csrfCook);
-    } else {
-      // use the one tha tis already there
-      cookieParts.push(parseCSRF(headers));
-    }
-    const cookie = cookieParts.filter(Boolean).join('; ');
-
-    // we need to do it in both places in case its the very first time
-    headers.set('cookie', cookie);
-    ctx.set({ headers });
   }
+
+  if (mergedCookies.size > 0) {
+    const serialized = Array.from(mergedCookies.entries())
+      .map(([k, v]) => `${k}=${v}`)
+      .join('; ');
+    const cookieUpdate = new Headers({ cookie: serialized });
+    ctx.set({ headers: cookieUpdate });
+  }
+
+  if (csrfCook && !rawResponse) {
+    const eqIdx = csrfCook.indexOf('=');
+    const value = eqIdx >= 0 ? csrfCook.slice(eqIdx + 1) : '';
+    const [token] = decodeURIComponent(value).split('|');
+    return { csrfToken: token } as T;
+  }
+
   if (rawResponse) {
     return res as T;
   }

@@ -14,7 +14,7 @@ import Tenants from './tenants';
 import Auth from './auth';
 import { HEADER_ORIGIN, HEADER_SECURE_COOKIES } from './utils/constants';
 import { handlersWithContext } from './api/handlers/withContext';
-import { buildExtensionConfig } from './api/utils/extensions';
+import { buildExtensionConfig, resolveExtension } from './api/utils/extensions';
 import {
   cloneContext,
   ctx,
@@ -92,7 +92,7 @@ export class Server {
         if (typeof create !== 'function') {
           continue;
         }
-        const ext = create();
+        const ext = resolveExtension(create, this);
         // we can only run this after config has a value, so we must wait, but we can't.
         if (typeof ext.onConfigure === 'function') {
           this.#config.logger('[EXTENSION]').debug(`configuring for ${ext.id}`);

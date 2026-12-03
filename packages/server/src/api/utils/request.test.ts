@@ -366,4 +366,42 @@ describe('request', () => {
     expect((redacted.nested as Record<string, unknown>).safe).toBe('ok');
     expect(redacted.self).toBe('[Circular]');
   });
+
+  it('forwards JSON bodies on DELETE requests (e.g. DELETE /api/auth/mfa) while leaving empty DELETE body-less (#1060)', async () => {
+    const fetchMock = jest.fn(async (_url, init) => {
+      return new Response(JSON.stringify({ ok: true, body: init?.body }), {
+        status: 200,
+      });
+    });
+    global.fetch = fetchMock as unknown as typeof fetch;
+
+    const config = new Config();
+    const mfaReq = new Request('http://localhost:3001/api/auth/mfa', {
+      method: 'DELETE',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ remove: true, method: 'authenticator' }),
+    });
+    await _request(
+      'http://localhost:3000/auth/mfa',
+      { request: mfaReq, method: 'DELETE' },
+      config
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [, firstInit] = fetchMock.mock.calls[0];
+    expect(firstInit.body).toBe(
+      JSON.stringify({ remove: true, method: 'authenticator' })
+    );
+    expect(firstInit.headers.get('content-type')).toBe('application/json');
+
+    const emptyDel = new Request('http://localhost:3001/api/me', {
+      method: 'DELETE',
+    });
+    await _request(
+      'http://localhost:3000/me',
+      { request: emptyDel, method: 'DELETE' },
+      config
+    );
+    const [, secondInit] = fetchMock.mock.calls[1];
+    expect(secondInit.body).toBeUndefined();
+  });
 });

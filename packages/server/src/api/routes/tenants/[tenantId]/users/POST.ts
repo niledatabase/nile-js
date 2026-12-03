@@ -57,7 +57,11 @@ export async function POST(
   if (!isUUID(tenantId)) {
     return new Response('Invalid tenantId', { status: 400 });
   }
-  init.body = JSON.stringify({ email: session.email });
+  const hasIncomingBody = init.body != null || init.request.body != null;
+  if (!hasIncomingBody) {
+    const sessionEmail = session.email ?? session.user?.email;
+    init.body = JSON.stringify({ email: sessionEmail });
+  }
   init.method = 'POST';
   const url = apiRoutes(config.apiUrl).TENANT_USERS(tenantId);
 
