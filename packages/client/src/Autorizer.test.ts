@@ -902,5 +902,42 @@ describe('Authorizer', () => {
         'application/x-www-form-urlencoded'
       );
     });
+
+    it('lets explicit baseUrl override auth.state.baseUrl and treats 204 empty form response as ok', async () => {
+      fetchMock
+        .mockResolvedValueOnce(
+          mockResponse({ credentials: { type: 'credentials' } })
+        )
+        .mockResolvedValueOnce(mockResponse({ csrfToken: 'csrf-1' }))
+        .mockResolvedValueOnce({
+          ok: true,
+          status: 204,
+          url: 'https://explicit.example.com/api/auth/callback/credentials',
+          headers: new Headers(),
+          json: async () => {
+            throw new SyntaxError('Unexpected end of JSON input');
+          },
+          clone: () => ({ text: async () => '' }),
+        })
+        .mockResolvedValueOnce(mockResponse({ user: { id: '1' } }));
+
+      const res = await authorizer.signIn('credentials', {
+        email: 'a@b.com',
+        password: 'pw',
+        redirect: false,
+        auth: { state: { baseUrl: 'https://auth-obj.example.com' } },
+        baseUrl: 'https://explicit.example.com',
+      });
+
+      expect(fetchMock.mock.calls[0][0]).toBe(
+        'https://explicit.example.com/api/auth/providers'
+      );
+      expect(res?.ok).toBe(true);
+      expect(res?.status).toBe(204);
+      // Post-signin getSession must also target explicit baseUrl
+      expect(fetchMock.mock.calls[3][0]).toBe(
+        'https://explicit.example.com/api/auth/session'
+      );
+    });
   });
 });

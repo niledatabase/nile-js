@@ -190,19 +190,6 @@ function CreateTenant(props: CreateTenantProps) {
   const queryClient = useQueryClientOrDefault(props.client);
   const form = useForm<FormValues>({ defaultValues: { name: '' } });
 
-  const handleOpenChange = useCallback(
-    (nextOpen: boolean) => {
-      if (!isControlled) {
-        setInternalOpen(nextOpen);
-      }
-      props.onOpenChange?.(nextOpen);
-      if (!nextOpen) {
-        form.reset({ name: '' });
-      }
-    },
-    [form, isControlled, props]
-  );
-
   const mutation = useMutation(
     {
       mutationFn: async (_data: FormValues) => {
@@ -216,7 +203,7 @@ function CreateTenant(props: CreateTenantProps) {
             method: 'POST',
             body: JSON.stringify(data),
           },
-          { auth, init, baseUrl, basePath }
+          { auth, init, baseUrl, basePath, fetchUrl: props.fetchUrl }
         );
         if (!response.ok) {
           const message = await response.text().catch(() => '');
@@ -227,13 +214,30 @@ function CreateTenant(props: CreateTenantProps) {
       },
       onSuccess: async (data: AllowedAny) => {
         form.reset({ name: '' });
-        handleOpenChange(false);
+        if (!isControlled) {
+          setInternalOpen(false);
+        }
+        props.onOpenChange?.(false);
 
         onSuccess && onSuccess(data);
       },
       onError,
     },
     queryClient
+  );
+
+  const handleOpenChange = useCallback(
+    (nextOpen: boolean) => {
+      if (!isControlled) {
+        setInternalOpen(nextOpen);
+      }
+      props.onOpenChange?.(nextOpen);
+      if (!nextOpen) {
+        form.reset({ name: '' });
+        mutation.reset();
+      }
+    },
+    [form, isControlled, mutation, props]
   );
   const onSubmit = useCallback(
     (data: FormValues) => {

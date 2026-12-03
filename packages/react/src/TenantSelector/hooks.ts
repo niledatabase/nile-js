@@ -24,7 +24,7 @@ export function useTenants(params: HookProps & { disableQuery?: boolean }) {
               'content-type': 'application/json',
             },
           },
-          { auth, init, baseUrl, basePath }
+          { auth, init, baseUrl, basePath, fetchUrl: params.fetchUrl }
         );
 
         if (!response.ok) {

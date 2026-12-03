@@ -229,12 +229,19 @@ async function verifyEmailAddress(
  * @returns An object with the parsed `callbackUrl` or `null`.
  */
 export function defaultCallbackUrl() {
-  let cb = null;
+  let cb: string | null = null;
   const { headers } = ctx.get();
   const fallbackCb = parseCallback(headers);
   if (fallbackCb) {
-    const [, value] = fallbackCb.split('=');
-    cb = decodeURIComponent(value);
+    const eqIdx = fallbackCb.indexOf('=');
+    const value = eqIdx >= 0 ? fallbackCb.slice(eqIdx + 1) : '';
+    if (value) {
+      try {
+        cb = decodeURIComponent(value);
+      } catch {
+        cb = value;
+      }
+    }
   }
   return { callbackUrl: cb };
 }

@@ -27,6 +27,15 @@ export function resolveExtension(
   return ext;
 }
 
+const HOP_BY_HOP_HEADERS = new Set([
+  'host',
+  'content-length',
+  'transfer-encoding',
+  'connection',
+  'keep-alive',
+  'upgrade',
+]);
+
 export function getRequestConfig(params: unknown[]): Record<string, string> {
   if (params[1] !== null && typeof params[1] === 'object') {
     return params[1] as Record<string, string>;
@@ -109,6 +118,46 @@ export function bindRunExtensions(instance: Server) {
               ? (param as RequestInit & { headers?: Headers })
               : undefined;
 
+          if (updatedContext?.headers && paramObj?.headers instanceof Headers) {
+            const prevCookie = previousHeaders.get('cookie');
+            const nextCookie = updatedContext.headers.get('cookie');
+            if (nextCookie && nextCookie !== prevCookie) {
+              const updatedCookies = mergeCookies(
+                prevCookie,
+                paramObj.headers.get('cookie'),
+                nextCookie
+              );
+              if (updatedCookies) {
+                paramObj.headers.set('cookie', updatedCookies);
+              }
+            }
+
+            updatedContext.headers.forEach((value, key) => {
+              const lower = key.toLowerCase();
+              if (lower === 'cookie' || HOP_BY_HOP_HEADERS.has(lower)) {
+                return;
+              }
+              if (previousHeaders.get(key) !== value) {
+                paramObj.headers?.set(key, value);
+              }
+            });
+
+            if (updatedContext.tenantId) {
+              const tenantHeader =
+                updatedContext.headers.get(TENANT_COOKIE) ??
+                String(updatedContext.tenantId);
+              paramObj.headers.set(TENANT_COOKIE, tenantHeader);
+            }
+          } else if (
+            updatedContext?.tenantId &&
+            paramObj?.headers instanceof Headers
+          ) {
+            paramObj.headers.set(
+              TENANT_COOKIE,
+              String(updatedContext.tenantId)
+            );
+          }
+
           if (returnedInit && typeof returnedInit === 'object' && paramObj) {
             const { headers: returnedHeaders, ...restInit } = returnedInit;
             Object.assign(paramObj, restInit);
@@ -127,41 +176,6 @@ export function bindRunExtensions(instance: Server) {
                 }
               });
             }
-          }
-
-          if (updatedContext?.headers && paramObj?.headers instanceof Headers) {
-            updatedContext.headers.forEach((value, key) => {
-              const lower = key.toLowerCase();
-              if (lower === 'cookie') {
-                const updatedCookies = mergeCookies(
-                  paramObj.headers?.get('cookie'),
-                  previousHeaders.get('cookie'),
-                  value
-                );
-                if (updatedCookies) {
-                  paramObj.headers?.set('cookie', updatedCookies);
-                }
-              } else {
-                paramObj.headers?.set(key, value);
-              }
-            });
-
-            if (updatedContext.tenantId) {
-              const tenantHeader =
-                updatedContext.headers.get(TENANT_COOKIE) ??
-                String(updatedContext.tenantId);
-              paramObj.headers.set(TENANT_COOKIE, tenantHeader);
-            }
-
-            ctx.set({ headers: paramObj.headers });
-          } else if (
-            updatedContext?.tenantId &&
-            paramObj?.headers instanceof Headers
-          ) {
-            paramObj.headers.set(
-              TENANT_COOKIE,
-              String(updatedContext.tenantId)
-            );
           }
           debug(`${ext.id ?? create.name} ran onRequest`);
         }

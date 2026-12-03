@@ -347,7 +347,11 @@ export default class Auth {
           const eqIdx = cbFromHeaders.indexOf('=');
           const rawVal = eqIdx >= 0 ? cbFromHeaders.slice(eqIdx + 1) : '';
           if (rawVal) {
-            callbackUrl = decodeURIComponent(rawVal);
+            try {
+              callbackUrl = decodeURIComponent(rawVal);
+            } catch {
+              callbackUrl = rawVal;
+            }
           }
         }
         if (body.callbackUrl) {
@@ -686,22 +690,19 @@ function extractNamedCookie(
   } else {
     const rawSetCookie = headers.get('set-cookie');
     if (rawSetCookie) {
-      setCookies = [rawSetCookie];
+      setCookies = rawSetCookie.split(/,\s*(?=[^;,\s]+=)/);
     }
   }
 
-  for (const raw of setCookies) {
-    const candidates = raw.split(/,\s*(?=[^;,\s]+=)/);
-    for (const candidate of candidates) {
-      for (const segment of candidate.split(/;\s*/)) {
-        const trimmed = segment.trim();
-        if (!trimmed) continue;
-        const eqIdx = trimmed.indexOf('=');
-        if (eqIdx <= 0) continue;
-        const name = trimmed.slice(0, eqIdx).trim();
-        if (allowedNames.has(name)) {
-          return trimmed;
-        }
+  for (const candidate of setCookies) {
+    for (const segment of candidate.split(/;\s*/)) {
+      const trimmed = segment.trim();
+      if (!trimmed) continue;
+      const eqIdx = trimmed.indexOf('=');
+      if (eqIdx <= 0) continue;
+      const name = trimmed.slice(0, eqIdx).trim();
+      if (allowedNames.has(name)) {
+        return trimmed;
       }
     }
   }

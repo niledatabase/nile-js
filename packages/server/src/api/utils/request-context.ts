@@ -9,6 +9,7 @@ import { runExtensionContext } from './extensions';
 
 const storage = new AsyncLocalStorage<Context>();
 const hydratedStores = new WeakSet<Context>();
+const storeOwners = new WeakMap<Context, Config>();
 
 export const defaultContext: Context = Object.freeze({
   headers: new Headers(),
@@ -41,6 +42,10 @@ export const ctx: CTX = {
     };
     if (hydratedStores.has(inputCtx as Context)) {
       hydratedStores.add(merged);
+    }
+    const owner = storeOwners.get(inputCtx as Context);
+    if (owner) {
+      storeOwners.set(merged, owner);
     }
     return storage.run(merged, fn);
   },
@@ -113,10 +118,19 @@ export function shouldUseOwnScopedContext(
   config: Config,
   activeStore?: Context
 ): boolean {
-  return (
-    Boolean(config.isScoped) &&
-    (!activeStore || config.boundStore !== activeStore)
-  );
+  if (!config.isScoped) {
+    return false;
+  }
+  if (!activeStore) {
+    return true;
+  }
+  if (config.boundStore === activeStore) {
+    return false;
+  }
+  if (storeOwners.get(activeStore) === config) {
+    return false;
+  }
+  return true;
 }
 
 export async function resolveNileContext(
@@ -228,6 +242,9 @@ export async function withNileContext<T>(
 
   const resolved = await resolveNileContext(config, options);
   hydratedStores.add(resolved);
+  if (config.isScoped) {
+    storeOwners.set(resolved, config);
+  }
 
   // For imperative calls on a per-request scoped Server handle, keep explicit
   // auth/header updates scoped to that handle only — never mutating the root singleton
