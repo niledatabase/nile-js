@@ -50,15 +50,29 @@ function parseArgs(argv) {
     keepTmp: false,
   };
   for (const arg of argv) {
-    if (arg.startsWith('--mode=')) opts.mode = arg.slice('--mode='.length);
-    else if (arg.startsWith('--version='))
-      opts.version = arg.slice('--version='.length);
-    else if (arg.startsWith('--tag=')) opts.tag = arg.slice('--tag='.length);
-    else if (arg.startsWith('--registry='))
-      opts.registry = arg.slice('--registry='.length).replace(/\/+$/, '');
-    else if (arg.startsWith('--timeout-ms='))
-      opts.timeoutMs = Number(arg.slice('--timeout-ms='.length));
-    else if (arg === '--keep-tmp') opts.keepTmp = true;
+    if (arg === '--') continue;
+    else if (arg.startsWith('--mode=')) opts.mode = arg.slice('--mode='.length);
+    else if (arg.startsWith('--version=')) {
+      const value = arg.slice('--version='.length).trim();
+      if (!value) throw new Error('--version requires a non-empty value.');
+      opts.version = value;
+    } else if (arg.startsWith('--tag=')) {
+      const value = arg.slice('--tag='.length).trim();
+      if (!value) throw new Error('--tag requires a non-empty value.');
+      opts.tag = value;
+    } else if (arg.startsWith('--registry=')) {
+      const value = arg.slice('--registry='.length).trim().replace(/\/+$/, '');
+      if (!value) throw new Error('--registry requires a non-empty value.');
+      opts.registry = value;
+    } else if (arg.startsWith('--timeout-ms=')) {
+      const value = Number(arg.slice('--timeout-ms='.length));
+      if (!Number.isFinite(value) || value <= 0) {
+        throw new Error(
+          `Invalid --timeout-ms="${arg.slice('--timeout-ms='.length)}". Expected a positive number.`
+        );
+      }
+      opts.timeoutMs = value;
+    } else if (arg === '--keep-tmp') opts.keepTmp = true;
     else throw new Error(`Unknown argument: ${arg}`);
   }
   if (!['pack', 'registry'].includes(opts.mode)) {
@@ -69,18 +83,28 @@ function parseArgs(argv) {
   return opts;
 }
 
+function buildCleanEnv(extraEnv = {}) {
+  const cleanEnv = {};
+  for (const [key, value] of Object.entries(process.env)) {
+    if (/^npm_config_/i.test(key)) continue;
+    cleanEnv[key] = value;
+  }
+  return { ...cleanEnv, ...extraEnv };
+}
+
 function run(cmd, args, cwd, extraEnv = {}) {
   console.log(`$ ${cmd} ${args.join(' ')}`);
   return execFileSync(cmd, args, {
     cwd,
-    env: { ...process.env, ...extraEnv },
+    env: buildCleanEnv(extraEnv),
     stdio: 'inherit',
   });
 }
 
-function runCapture(cmd, args, cwd) {
+function runCapture(cmd, args, cwd, extraEnv = {}) {
   return execFileSync(cmd, args, {
     cwd,
+    env: buildCleanEnv(extraEnv),
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'pipe'],
   }).trim();
@@ -105,26 +129,45 @@ async function waitForRegistryVersion(registry, version, tag, timeoutMs) {
     for (const pkg of PACKAGES) {
       const url = `${registry}/@niledatabase/${pkg}?_=${Date.now()}`;
       try {
-        const res = await fetch(url, {
-          headers: { accept: 'application/json' },
-          signal: AbortSignal.timeout(15_000),
-        });
-        if (!res.ok) {
-          missing.push(`${pkg} (HTTP ${res.status})`);
+        // Check both full packument and abbreviated install packument used by `npm install`
+        const [fullRes, installRes] = await Promise.all([
+          fetch(url, {
+            headers: { accept: 'application/json' },
+            signal: AbortSignal.timeout(15_000),
+          }),
+          fetch(url, {
+            headers: { accept: 'application/vnd.npm.install-v1+json' },
+            signal: AbortSignal.timeout(15_000),
+          }),
+        ]);
+        if (!fullRes.ok || !installRes.ok) {
+          missing.push(
+            `${pkg} (HTTP full=${fullRes.status}, install=${installRes.status})`
+          );
           continue;
         }
-        const meta = await res.json();
+        const [meta, installMeta] = await Promise.all([
+          fullRes.json(),
+          installRes.json(),
+        ]);
         const distTags = meta['dist-tags'] || {};
+        const installDistTags = installMeta['dist-tags'] || {};
         const targetVersion = version || distTags[tag || 'alpha'];
-        const hasVersion = Boolean(
+        const hasFull = Boolean(
           targetVersion && meta.versions?.[targetVersion]?.dist?.tarball
         );
-        const tagMatches = !tag || distTags[tag] === targetVersion;
-        if (hasVersion && tagMatches) {
+        const hasInstall = Boolean(
+          targetVersion && installMeta.versions?.[targetVersion]?.dist?.tarball
+        );
+        const tagMatches =
+          !tag ||
+          (distTags[tag] === targetVersion &&
+            installDistTags[tag] === targetVersion);
+        if (hasFull && hasInstall && tagMatches) {
           resolved[pkg] = targetVersion;
         } else {
           missing.push(
-            `${pkg} (want ${targetDesc}, dist-tags=${JSON.stringify(distTags)})`
+            `${pkg} (want ${targetDesc}, full=${hasFull}, install=${hasInstall}, dist-tags=${JSON.stringify(distTags)})`
           );
         }
       } catch (err) {
@@ -148,7 +191,15 @@ async function waitForRegistryVersion(registry, version, tag, timeoutMs) {
   }
 }
 
-function packLocalPackages(tmpDir) {
+const SKIP_COPY_NAMES = new Set([
+  'node_modules',
+  '.yarn',
+  '.turbo',
+  'storybook-static',
+  'coverage',
+]);
+
+function packLocalPackages(tmpDir, npmEnv) {
   const stageDir = path.join(tmpDir, 'stage');
   const tarballDir = path.join(tmpDir, 'tarballs');
   fs.mkdirSync(stageDir, { recursive: true });
@@ -165,10 +216,19 @@ function packLocalPackages(tmpDir) {
       );
     }
 
-    fs.mkdirSync(dstDir, { recursive: true });
-    fs.cpSync(distDir, path.join(dstDir, 'dist'), { recursive: true });
+    // Copy the package directory (excluding dev/env cruft) so `npm pack`
+    // evaluates each package's actual `files` field, README.md, LICENSE, etc.
+    fs.cpSync(srcDir, dstDir, {
+      recursive: true,
+      filter: (src) => {
+        const base = path.basename(src);
+        if (SKIP_COPY_NAMES.has(base)) return false;
+        if (base.startsWith('.env') || base.endsWith('.log')) return false;
+        return true;
+      },
+    });
 
-    const pkgJsonPath = path.join(srcDir, 'package.json');
+    const pkgJsonPath = path.join(dstDir, 'package.json');
     const pkgJson = JSON.parse(fs.readFileSync(pkgJsonPath, 'utf8'));
 
     // Mirror publish.yaml prerelease peerDependencies sync for alpha/prerelease versions
@@ -181,17 +241,14 @@ function packLocalPackages(tmpDir) {
           pkgJson.peerDependencies[dep] = `${range} || ^${pkgJson.version}`;
         }
       }
+      fs.writeFileSync(pkgJsonPath, JSON.stringify(pkgJson, null, 2) + '\n');
     }
-
-    fs.writeFileSync(
-      path.join(dstDir, 'package.json'),
-      JSON.stringify(pkgJson, null, 2) + '\n'
-    );
 
     const tgzName = runCapture(
       'npm',
       ['pack', '--pack-destination', tarballDir, '--silent'],
-      dstDir
+      dstDir,
+      npmEnv
     )
       .split('\n')
       .pop()
@@ -439,19 +496,32 @@ assert.equal(typeof nextjsExt.nextJs, 'function', '@niledatabase/nextjs CJS miss
 assert.equal(typeof nitroExt.nitro, 'function', '@niledatabase/nitro CJS missing nitro');
 assert.equal(typeof nitroExt.withNitroContext, 'function', '@niledatabase/nitro CJS missing withNitroContext');
 
-// Verify no workspace: specifiers leaked into any installed package.json
+// Verify no workspace: specifiers or source/env files leaked into any installed package
 const pkgs = ['client', 'server', 'react', 'express', 'elysia', 'nextjs', 'nitro'];
 for (const pkg of pkgs) {
-  const pkgJsonPath = path.join(__dirname, 'node_modules', '@niledatabase', pkg, 'package.json');
+  const pkgDir = path.join(__dirname, 'node_modules', '@niledatabase', pkg);
+  const pkgJsonPath = path.join(pkgDir, 'package.json');
   const pkgJson = JSON.parse(fs.readFileSync(pkgJsonPath, 'utf8'));
   for (const field of ['dependencies', 'peerDependencies', 'optionalDependencies']) {
     for (const [dep, range] of Object.entries(pkgJson[field] || {})) {
       assert.ok(
-        !String(range).startsWith('workspace:'),
+        !String(range).includes('workspace:'),
         \`Leaked workspace: specifier in @niledatabase/\${pkg} \${field}.\${dep}: \${range}\`
       );
     }
   }
+  assert.ok(
+    fs.existsSync(path.join(pkgDir, 'README.md')),
+    \`Missing README.md in published @niledatabase/\${pkg} tarball\`
+  );
+  assert.ok(
+    !fs.existsSync(path.join(pkgDir, 'src')),
+    \`Unexpected src/ directory leaked into @niledatabase/\${pkg} tarball\`
+  );
+  assert.ok(
+    !fs.existsSync(path.join(pkgDir, '.env')),
+    \`Unexpected .env file leaked into @niledatabase/\${pkg} tarball\`
+  );
 }
 
 // Verify @niledatabase/react "use client" directive & styles.css export
@@ -589,19 +659,6 @@ const upstream = http.createServer(async (req, res) => {
     return;
   }
 
-  const tenantUsersMatch = pathname.match(/^\\/tenants\\/([^/]+)\\/users$/);
-  if (tenantUsersMatch && req.method === 'GET') {
-    const tid = tenantUsersMatch[1];
-    await new Promise((r) => setTimeout(r, tid === TENANT_A ? 30 : 5));
-    res.writeHead(200, { 'content-type': 'application/json' });
-    res.end(
-      JSON.stringify([
-        { id: 'u1', tenantId: tid, cookie: req.headers.cookie || null },
-      ])
-    );
-    return;
-  }
-
   res.writeHead(404, { 'content-type': 'application/json' });
   res.end(JSON.stringify({ error: 'not_found', pathname, method: req.method }));
 });
@@ -662,7 +719,7 @@ try {
     console.log('✓ @niledatabase/server runtime smoke passed');
   }
 
-  // === 2. @niledatabase/express + 6. @niledatabase/client (real live TCP HTTP stack!) ===
+  // === 2. @niledatabase/express + 3. @niledatabase/client (real live TCP HTTP stack!) ===
   {
     const app = expressApp();
     app.use(expressApp.json());
@@ -748,7 +805,7 @@ try {
     }
   }
 
-  // === 3. @niledatabase/elysia ===
+  // === 4. @niledatabase/elysia ===
   {
     const nile = new Server(baseConfig);
     const app = new Elysia()
@@ -785,7 +842,7 @@ try {
     console.log('✓ @niledatabase/elysia runtime smoke passed');
   }
 
-  // === 4. @niledatabase/nitro ===
+  // === 5. @niledatabase/nitro ===
   {
     const nile = new Server({ ...baseConfig, extensions: [nitro] });
     const h3App = createApp();
@@ -899,14 +956,42 @@ async function main() {
   const opts = parseArgs(process.argv.slice(2));
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'nile-smoke-'));
   const consumerDir = path.join(tmpDir, 'consumer');
+  const npmCacheDir = path.join(tmpDir, 'npm-cache');
+  const emptyNpmrc = path.join(tmpDir, '.npmrc');
   fs.mkdirSync(consumerDir, { recursive: true });
+  fs.mkdirSync(npmCacheDir, { recursive: true });
+  fs.writeFileSync(emptyNpmrc, '');
+
+  const npmEnv = {
+    NPM_CONFIG_USERCONFIG: emptyNpmrc,
+    NPM_CONFIG_CACHE: npmCacheDir,
+    NPM_CONFIG_LEGACY_PEER_DEPS: 'false',
+    NPM_CONFIG_FORCE: 'false',
+  };
+
+  let cleaned = false;
+  const cleanup = () => {
+    if (cleaned) return;
+    cleaned = true;
+    if (opts.keepTmp) {
+      console.log(`Kept temp directory: ${tmpDir}`);
+    } else {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  };
+  const onSignal = (signal) => {
+    cleanup();
+    process.exit(signal === 'SIGINT' ? 130 : 143);
+  };
+  process.on('SIGINT', onSignal);
+  process.on('SIGTERM', onSignal);
 
   console.log(`Smoke test workspace: ${consumerDir} (mode=${opts.mode})`);
 
   try {
     let nileSpecs;
     if (opts.mode === 'pack') {
-      nileSpecs = packLocalPackages(tmpDir);
+      nileSpecs = packLocalPackages(tmpDir, npmEnv);
     } else {
       const resolved = await waitForRegistryVersion(
         opts.registry,
@@ -929,19 +1014,31 @@ async function main() {
     if (opts.mode === 'registry') {
       installArgs.push('--prefer-online', '--registry', opts.registry);
     }
-    const maxAttempts = opts.mode === 'registry' ? 4 : 1;
+    const maxAttempts = opts.mode === 'registry' ? 8 : 3;
+    const retryDelayMs = opts.mode === 'registry' ? 15_000 : 10_000;
     for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
       try {
-        run('npm', installArgs, consumerDir);
+        if (attempt > 1) {
+          fs.rmSync(path.join(consumerDir, 'node_modules'), {
+            recursive: true,
+            force: true,
+          });
+          fs.rmSync(path.join(consumerDir, 'package-lock.json'), {
+            force: true,
+          });
+          fs.rmSync(npmCacheDir, { recursive: true, force: true });
+          fs.mkdirSync(npmCacheDir, { recursive: true });
+        }
+        run('npm', installArgs, consumerDir, npmEnv);
         break;
       } catch (err) {
         if (attempt === maxAttempts) {
           throw err;
         }
         console.warn(
-          `npm install attempt ${attempt}/${maxAttempts} failed (registry CDN propagation lag?); retrying in 10s...`
+          `npm install attempt ${attempt}/${maxAttempts} failed; retrying in ${retryDelayMs / 1000}s...`
         );
-        await new Promise((r) => setTimeout(r, 10_000));
+        await new Promise((r) => setTimeout(r, retryDelayMs));
       }
     }
 
@@ -967,11 +1064,9 @@ async function main() {
       '\n✅ ALL CONSUMER INSTALL, RUNTIME, AND TYPESCRIPT SMOKE CHECKS PASSED!'
     );
   } finally {
-    if (opts.keepTmp) {
-      console.log(`Kept temp directory: ${tmpDir}`);
-    } else {
-      fs.rmSync(tmpDir, { recursive: true, force: true });
-    }
+    process.off('SIGINT', onSignal);
+    process.off('SIGTERM', onSignal);
+    cleanup();
   }
 }
 

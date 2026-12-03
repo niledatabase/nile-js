@@ -6,6 +6,10 @@ on:
       - main
       - stable
 
+concurrency:
+  group: publish-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   publish:
     if: "!contains(github.event.head_commit.message, '[skip ci]')"
@@ -140,6 +144,7 @@ jobs:
     needs: publish
     if: needs.publish.outputs.changed == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
     steps:
@@ -152,6 +157,8 @@ jobs:
           node-version: "24.x"
 
       - name: Verify published packages via clean npm install
+        env:
+          PUBLISHED_VERSION: ${{ needs.publish.outputs.version }}
+          PUBLISHED_TAG: ${{ github.ref_name == 'stable' && 'latest' || 'alpha' }}
         run: |
-          TAG="${{ github.ref_name == 'stable' && 'latest' || 'alpha' }}"
-          node scripts/smoke-test-packages.mjs --mode=registry --version="${{ needs.publish.outputs.version }}" --tag="$TAG"
+          node scripts/smoke-test-packages.mjs --mode=registry --version="$PUBLISHED_VERSION" --tag="$PUBLISHED_TAG"
