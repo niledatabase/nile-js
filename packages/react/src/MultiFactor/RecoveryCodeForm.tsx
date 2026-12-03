@@ -4,6 +4,8 @@ import { mfa } from '@niledatabase/client';
 import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
 
+import { clearMfaChallenge } from './storage';
+
 type RecoveryCodeFormProps = {
   token: string;
   scope: 'setup' | 'challenge';
@@ -24,14 +26,18 @@ export default function RecoveryCodeForm({
   const [code, setCode] = React.useState('');
   const [error, setError] = React.useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = React.useState(false);
+  const [isCompleted, setIsCompleted] = React.useState(false);
   const [message, setMessage] = React.useState('');
   const inputRef = React.useRef<HTMLInputElement | null>(null);
+  const inputId = React.useId();
   const errorId = React.useId();
   const timer = React.useRef<NodeJS.Timeout | null>(null);
 
   useEffect(() => {
     setCode('');
     setError(null);
+    setIsCompleted(false);
+    setIsSubmitting(false);
     return () => {
       if (timer.current) {
         clearTimeout(timer.current);
@@ -42,6 +48,10 @@ export default function RecoveryCodeForm({
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+
+    if (isSubmitting || isCompleted) {
+      return;
+    }
 
     if (!token) {
       setError('Missing MFA challenge token. Please restart the sign-in flow.');
@@ -56,6 +66,7 @@ export default function RecoveryCodeForm({
 
     setIsSubmitting(true);
     setError(null);
+    let succeeded = false;
 
     try {
       const result = await mfa({
@@ -67,9 +78,19 @@ export default function RecoveryCodeForm({
       });
 
       if (result?.ok) {
-        setMessage(
-          `You have ${result.recoveryCodesRemaining} recovery codes remaining.`
-        );
+        succeeded = true;
+        setIsCompleted(true);
+        clearMfaChallenge();
+        const remaining =
+          typeof result.recoveryCodesRemaining === 'number'
+            ? result.recoveryCodesRemaining
+            : null;
+        if (remaining !== null) {
+          const plural = remaining === 1 ? 'code' : 'codes';
+          setMessage(`You have ${remaining} recovery ${plural} remaining.`);
+        } else {
+          setMessage('Recovery code verified.');
+        }
         timer.current = setTimeout(() => {
           onSuccess?.(result.scope ?? scope);
         }, 2000);
@@ -77,16 +98,25 @@ export default function RecoveryCodeForm({
       }
 
       if (result && typeof result === 'object' && 'url' in result) {
-        const url = new URL(String(result.url));
-        setError(url.searchParams.get('error'));
+        const base =
+          typeof window !== 'undefined' && window.location?.origin
+            ? window.location.origin
+            : 'http://localhost';
+        const url = new URL(String(result.url), base);
+        setError(
+          url.searchParams.get('error') ??
+            "We couldn't verify that recovery code. Please try again."
+        );
         return;
       }
 
       setError("We couldn't verify that recovery code. Please try again.");
-    } catch (cause) {
+    } catch {
       setError('We ran into a problem verifying the code. Please try again.');
     } finally {
-      setIsSubmitting(false);
+      if (!succeeded) {
+        setIsSubmitting(false);
+      }
     }
   };
 
@@ -97,14 +127,21 @@ export default function RecoveryCodeForm({
     }
   };
 
+  const isDisabled = isSubmitting || isCompleted;
+
   return (
     <form className="space-y-6" onSubmit={handleSubmit}>
-      <fieldset className="flex flex-col gap-6" disabled={isSubmitting}>
+      <fieldset className="flex flex-col gap-6" disabled={isDisabled}>
+        <label htmlFor={inputId} className="sr-only">
+          Recovery code
+        </label>
         <Input
+          id={inputId}
           ref={inputRef}
           className="h-14"
           type="text"
           autoComplete="one-time-code"
+          aria-label="Recovery code"
           aria-invalid={Boolean(error)}
           aria-describedby={error ? errorId : undefined}
           placeholder="Enter a recovery code"
@@ -115,7 +152,7 @@ export default function RecoveryCodeForm({
           className="w-full"
           type="submit"
           size="lg"
-          disabled={isSubmitting}
+          disabled={isDisabled}
         >
           {isSubmitting ? 'Verifying...' : 'Submit'}
         </Button>
@@ -126,7 +163,7 @@ export default function RecoveryCodeForm({
           variant="link"
           className="p-0 text-sm"
           onClick={onCancel}
-          disabled={isSubmitting}
+          disabled={isDisabled}
         >
           Use verification code instead
         </Button>

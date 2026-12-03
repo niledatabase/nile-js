@@ -8,11 +8,13 @@ function getTokenFromCookie(headers: Headers, cookieKey: void | string) {
     return null;
   }
 
-  const cookies = cookieHeader.split('; ');
+  const cookies = cookieHeader.split(/;\s*/);
   for (const parts of cookies) {
-    const cookieParts = parts.split('=');
-    const name = cookieParts[0];
-    const value = cookieParts.slice(1).join('=');
+    if (!parts) continue;
+    const eqIdx = parts.indexOf('=');
+    if (eqIdx <= 0) continue;
+    const name = parts.slice(0, eqIdx).trim();
+    const value = parts.slice(eqIdx + 1);
 
     if (cookieKey && name === cookieKey) {
       return value;

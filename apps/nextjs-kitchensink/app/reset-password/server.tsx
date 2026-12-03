@@ -22,12 +22,18 @@ export default async function ResetPasswordServer() {
   ): Promise<ServerResponse> {
     'use server';
 
-    const password = formData.get('password') as string;
-    if (me instanceof Response) {
+    const currentUser = await nile.users.getSelf<User | Response>();
+    if (!currentUser || currentUser instanceof Response) {
       return { ok: false, message: 'You are not logged in.' };
     }
+
+    const password = formData.get('password');
+    if (typeof password !== 'string' || !password) {
+      return { ok: false, message: 'Password is required.' };
+    }
+
     const response = await nile.auth.resetPassword({
-      email: me.email,
+      email: currentUser.email,
       password,
     });
 

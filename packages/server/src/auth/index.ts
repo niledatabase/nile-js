@@ -11,7 +11,6 @@ import { ctx, withNileContext } from '../api/utils/request-context';
 import { NileAuthRoutes } from '../api/utils/routes';
 import { User } from '../users/types';
 import { Config } from '../utils/Config';
-import { updateHeaders, updateTenantId } from '../utils/Event';
 import { Loggable } from '../utils/Logger';
 
 import obtainCsrf from './obtainCsrf';
@@ -73,9 +72,17 @@ export default class Auth {
       if (rawResponse) {
         return res;
       }
+      if (!res.ok) {
+        return undefined as T;
+      }
       try {
         const session = await res.clone().json();
-        if (Object.keys(session).length === 0) {
+        if (
+          !session ||
+          typeof session !== 'object' ||
+          Array.isArray(session) ||
+          Object.keys(session).length === 0
+        ) {
           return undefined as T;
         }
         return session as T;
@@ -152,7 +159,6 @@ export default class Auth {
         });
         const res = await fetchSignOut(this.#config, body);
 
-        updateHeaders(new Headers({}));
         ctx.set({ headers: null });
 
         return res;
@@ -240,10 +246,6 @@ export default class Auth {
           .join('; ');
         headers.set('cookie', cookie);
         ctx.set({ headers });
-        // this will globally set headers for everyone, so how
-        // do you make it so you can chain these together? or at least
-        // call them sequentially safely? you gotta use the `withContext` callback
-        updateHeaders(headers);
         if (rawResponse) {
           return res as T;
         }
@@ -252,7 +254,7 @@ export default class Auth {
           if (json && typeof json === 'object' && 'tenants' in json) {
             const tenantId = (json as unknown as User).tenants[0];
             if (tenantId) {
-              updateTenantId(tenantId);
+              ctx.set({ tenantId });
             }
           }
           return json;
@@ -342,7 +344,15 @@ export default class Auth {
         password = body.password;
         const cbFromHeaders = parseCallback(req.headers);
         if (cbFromHeaders) {
-          callbackUrl = cbFromHeaders;
+          const eqIdx = cbFromHeaders.indexOf('=');
+          const rawVal = eqIdx >= 0 ? cbFromHeaders.slice(eqIdx + 1) : '';
+          if (rawVal) {
+            try {
+              callbackUrl = decodeURIComponent(rawVal);
+            } catch {
+              callbackUrl = rawVal;
+            }
+          }
         }
         if (body.callbackUrl) {
           callbackUrl = body.callbackUrl;
@@ -375,9 +385,8 @@ export default class Auth {
       let urlWithParams;
       try {
         const data = await fetchResetPassword(this.#config, 'POST', body);
-        const cloned = data.clone();
-        if (data.status === 400) {
-          const text = await cloned.text();
+        if (!data.ok) {
+          const text = await data.clone().text();
           this.#logger.error(text);
           return data;
         }
@@ -405,28 +414,37 @@ export default class Auth {
 
       // this only needs to happen on the local config
       const { headers } = ctx.get();
-      const cookie = headers?.get('cookie')?.split('; ');
+      const existingCookie = headers?.get('cookie');
+      const cookie = existingCookie
+        ? existingCookie.split(/;\s*/).filter(Boolean)
+        : [];
       if (token) {
-        cookie?.push(token);
+        cookie.push(token);
       } else {
         throw new Error(
           'Unable to reset password, reset token is missing from response'
         );
       }
-      if (cookie) {
-        headers?.set('cookie', cookie?.join('; '));
-        ctx.set({
-          headers,
-        });
-      }
+      headers?.set('cookie', cookie.join('; '));
+      ctx.set({
+        headers,
+      });
       const res = await fetchResetPassword(this.#config, 'PUT', body);
-      // remove the token
-      cookie?.pop();
-      const cleaned: string[] =
-        cookie?.filter((c) => !c.includes('nile.session')) ?? [];
-      cleaned.push(String(parseToken(res.headers)));
-      const updatedHeaders = new Headers({ cookie: cleaned.join('; ') });
-      updateHeaders(updatedHeaders);
+      // remove the temporary reset token
+      cookie.pop();
+      const cleaned: string[] = cookie.filter(
+        (c) => !c.includes('nile.session')
+      );
+      const nextSessionToken = parseToken(res.headers);
+      if (nextSessionToken) {
+        cleaned.push(nextSessionToken);
+      }
+      const updatedHeaders = new Headers();
+      if (cleaned.length > 0) {
+        updatedHeaders.set('cookie', cleaned.join('; '));
+      }
+      ctx.set({ headers: null });
+      ctx.set({ headers: updatedHeaders });
 
       return res;
     });
@@ -438,19 +456,21 @@ export default class Auth {
    * `/api/auth/callback/{provider}` via {@link fetchCallback}.
    */
   async callback(provider: ProviderName, body?: string | Request) {
-    if (body instanceof Request) {
-      ctx.set({
-        headers: body.headers,
-      });
-      return await fetchCallback(
-        this.#config,
-        provider,
-        undefined,
-        body,
-        'GET'
-      );
-    }
-    return await fetchCallback(this.#config, provider, body);
+    return withNileContext(this.#config, async () => {
+      if (body instanceof Request) {
+        ctx.set({
+          headers: body.headers,
+        });
+        return await fetchCallback(
+          this.#config,
+          provider,
+          undefined,
+          body,
+          'GET'
+        );
+      }
+      return await fetchCallback(this.#config, provider, body);
+    });
   }
   /**
    * Sign a user in with one of the configured providers.
@@ -532,7 +552,7 @@ export default class Auth {
       }
 
       const { email, password } = payload ?? {};
-      if (provider === 'email' && (!email || !password)) {
+      if (provider === 'credentials' && (!email || !password)) {
         throw new Error(
           'Server side sign in requires a user email and password.'
         );
@@ -587,12 +607,11 @@ export default class Auth {
       }
       if (!token) {
         error('Unable to obtain auth token', {
-          authCookie,
-          signInRes,
+          status: signInRes?.status,
         });
         throw new Error('Server login failed');
       }
-      info('Server sign in successful', { authCookie });
+      info('Server sign in successful');
 
       // last thing to do is be sure the next call is up to date with good headers
       const setCookie = signInRes.headers.get('set-cookie');
@@ -606,11 +625,11 @@ export default class Auth {
           .filter(Boolean)
           .join('; ');
         const uHeaders = new Headers({ cookie });
-        updateHeaders(uHeaders);
+        ctx.set({ headers: null });
         ctx.set({ headers: uHeaders });
       } else {
         error('Unable to set context after sign in', {
-          headers: signInRes.headers,
+          status: signInRes.status,
         });
       }
 
@@ -656,82 +675,102 @@ export default class Auth {
   }
 }
 
+function extractNamedCookie(
+  headers: Headers | undefined | void,
+  baseName: string
+): string | undefined {
+  if (!headers) {
+    return undefined;
+  }
+  const allowedNames = new Set([baseName, `__Secure-${baseName}`]);
+
+  let setCookies: string[] = [];
+  if (typeof headers.getSetCookie === 'function') {
+    setCookies = headers.getSetCookie();
+  } else {
+    const rawSetCookie = headers.get('set-cookie');
+    if (rawSetCookie) {
+      setCookies = rawSetCookie.split(/,\s*(?=[^;,\s]+=)/);
+    }
+  }
+
+  for (const candidate of setCookies) {
+    for (const segment of candidate.split(/;\s*/)) {
+      const trimmed = segment.trim();
+      if (!trimmed) continue;
+      const eqIdx = trimmed.indexOf('=');
+      if (eqIdx <= 0) continue;
+      const name = trimmed.slice(0, eqIdx).trim();
+      if (allowedNames.has(name)) {
+        return trimmed;
+      }
+    }
+  }
+
+  const cookieHeader = headers.get('cookie');
+  if (!cookieHeader) {
+    return undefined;
+  }
+  for (const part of cookieHeader.split(/;\s*/)) {
+    const trimmed = part.trim();
+    if (!trimmed) continue;
+    const eqIdx = trimmed.indexOf('=');
+    if (eqIdx <= 0) continue;
+    const name = trimmed.slice(0, eqIdx).trim();
+    if (allowedNames.has(name)) {
+      return trimmed;
+    }
+  }
+
+  return undefined;
+}
+
 /**
  * Extract the CSRF cookie from a set of headers.
  */
 export function parseCSRF(headers?: Headers) {
-  let cookie = headers?.get('set-cookie');
-  if (!cookie) {
-    cookie = headers?.get('cookie');
-  }
-  if (!cookie) {
-    return undefined;
-  }
-  const [, token] = /((__Secure-)?nile\.csrf-token=[^;]+)/.exec(cookie) ?? [];
-  return token;
+  return extractNamedCookie(headers, 'nile.csrf-token');
 }
 
 /**
  * Extract the callback cookie from a set of headers.
  */
 export function parseCallback(headers?: Headers) {
-  let cookie = headers?.get('set-cookie');
-  if (!cookie) {
-    cookie = headers?.get('cookie');
-  }
-  if (!cookie) {
-    return undefined;
-  }
-  const [, token] = /((__Secure-)?nile\.callback-url=[^;]+)/.exec(cookie) ?? [];
-  return token;
+  return extractNamedCookie(headers, 'nile.callback-url');
 }
 
 /**
  * Extract the session token cookie from a set of headers.
  */
 export function parseToken(headers?: Headers) {
-  let authCookie = headers?.get('set-cookie');
-  if (!authCookie) {
-    authCookie = headers?.get('cookie');
-  }
-  if (!authCookie) {
-    return undefined;
-  }
-  const [, token] =
-    /((__Secure-)?nile\.session-token=[^;]+)/.exec(authCookie) ?? [];
-  return token;
+  return extractNamedCookie(headers, 'nile.session-token');
 }
 /**
  * Internal helper for the password reset flow.
  */
 export function parseResetToken(headers: Headers | void): string | void {
-  let authCookie = headers?.get('set-cookie');
-  if (!authCookie) {
-    authCookie = headers?.get('cookie');
-  }
-  if (!authCookie) {
-    return undefined;
-  }
-  const [, token] = /((__Secure-)?nile\.reset=[^;]+)/.exec(authCookie) ?? [];
-  return token;
+  return extractNamedCookie(headers, 'nile.reset');
 }
 
 /**
  * Extract the tenantId cookie from a set of headers.
  */
 export function parseTenantId(headers?: Headers) {
-  let authCookie = headers?.get('set-cookie');
-  if (!authCookie) {
-    authCookie = headers?.get('cookie');
-  }
-  if (!authCookie) {
+  if (!headers) {
     return undefined;
   }
-  const [, token] =
-    /((__Secure-)?nile\.tenant-id=[^;]+)/.exec(authCookie) ?? [];
+  const hasCookieHeader =
+    (typeof headers.getSetCookie === 'function' &&
+      headers.getSetCookie().length > 0) ||
+    Boolean(headers.get('set-cookie')) ||
+    Boolean(headers.get('cookie'));
+  if (!hasCookieHeader) {
+    return undefined;
+  }
+  const token = extractNamedCookie(headers, 'nile.tenant-id');
   if (token) {
-    const [, tenantId] = token.split('=');
-    return tenantId;
+    const eqIdx = token.indexOf('=');
+    return eqIdx >= 0 ? token.slice(eqIdx + 1) : '';
   }
   return null;
 }
@@ -742,17 +781,23 @@ export function parseTenantId(headers?: Headers) {
  * callback is provided.
  */
 export function defaultCallbackUrl(config: Config) {
-  let cb = null;
-  let redirect = null;
+  let cb: string | null = null;
+  let redirect: string | null = null;
   const { headers } = ctx.get();
   const fallbackCb = parseCallback(headers);
   if (fallbackCb) {
-    const [, value] = fallbackCb.split('=');
-    cb = decodeURIComponent(value);
+    const eqIdx = fallbackCb.indexOf('=');
+    const value = eqIdx >= 0 ? fallbackCb.slice(eqIdx + 1) : '';
     if (value) {
-      redirect = `${new URL(cb).origin}${config.routePrefix}${
-        NileAuthRoutes.PASSWORD_RESET
-      }`;
+      try {
+        cb = decodeURIComponent(value);
+        redirect = `${new URL(cb).origin}${config.routePrefix}${
+          NileAuthRoutes.PASSWORD_RESET
+        }`;
+      } catch {
+        cb = null;
+        redirect = null;
+      }
     }
   }
   return { callbackUrl: cb, redirectUrl: redirect };
@@ -761,9 +806,14 @@ export function defaultCallbackUrl(config: Config) {
 function fQUrl(path: string, config: Config) {
   if (path.startsWith('/')) {
     const { callbackUrl } = defaultCallbackUrl(config);
-    if (callbackUrl) {
-      const { origin } = new URL(callbackUrl);
-      return `${origin}${path}`;
+    const base = callbackUrl || config.origin || config.serverOrigin;
+    if (base) {
+      try {
+        const { origin } = new URL(base);
+        return `${origin}${path}`;
+      } catch {
+        // fall through
+      }
     }
   }
   try {

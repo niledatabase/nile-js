@@ -1,20 +1,17 @@
 'use client';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import React from 'react';
 
 import { Props } from '../types';
 import { cn } from '../../../lib/utils';
+import { QueryClientBoundary } from '../../../lib/queryClient';
 
 import PasswordResetForm from './Form';
 
-const queryClient = new QueryClient();
-
 export default function ResetPasswordForm(params: Props) {
-  const { client, ...props } = params;
   return (
-    <QueryClientProvider client={client ?? queryClient}>
-      <ResetForm {...props} />
-    </QueryClientProvider>
+    <QueryClientBoundary client={params.client}>
+      <ResetForm {...params} />
+    </QueryClientBoundary>
   );
 }
 

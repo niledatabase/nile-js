@@ -3,6 +3,38 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [5.3.3-alpha.5](https://github.com/niledatabase/nile-js/compare/v5.3.3-alpha.4...v5.3.3-alpha.5) (2026-12-03)
+
+**Note:** Version bump only for package @niledatabase/express
+
+## [5.3.3-alpha.4](https://github.com/niledatabase/nile-js/compare/v5.3.3-alpha.3...v5.3.3-alpha.4) (2026-12-03)
+
+**Note:** Version bump only for package @niledatabase/express
+
+## [5.3.3-alpha.3](https://github.com/niledatabase/nile-js/compare/v5.3.3-alpha.2...v5.3.3-alpha.3) (2026-12-03)
+
+### Bug Fixes
+
+- **packaging:** standardize exports, peerDependencies, and build order ([9e4dce5](https://github.com/niledatabase/nile-js/commit/9e4dce53e64e981cdc06e1a9d9d6c4e68dc7e7b3)), closes [#1064](https://github.com/niledatabase/nile-js/issues/1064)
+- **ts,packaging:** fix public types, tsconfigs, and workspace hygiene ([6a2d39f](https://github.com/niledatabase/nile-js/commit/6a2d39fc493e38e667aa48fcde677a924f776927)), closes [#1068](https://github.com/niledatabase/nile-js/issues/1068)
+
+## [5.3.3-alpha.2](https://github.com/niledatabase/nile-js/compare/v5.3.3-alpha.1...v5.3.3-alpha.2) (2026-12-03)
+
+### Bug Fixes
+
+- **server,express:** harden cookie parsing, postgres URLs, 204 responses, and Express bodies ([446fbf3](https://github.com/niledatabase/nile-js/commit/446fbf3e83dba1e493bb57a0bc271507d5f7d80a)), closes [#1066](https://github.com/niledatabase/nile-js/issues/1066)
+
+## [5.3.3-alpha.1](https://github.com/niledatabase/nile-js/compare/v5.3.3-alpha.0...v5.3.3-alpha.1) (2026-12-01)
+
+### Bug Fixes
+
+- address PR review findings across server, adapters, and kitchensink ([18e9a56](https://github.com/niledatabase/nile-js/commit/18e9a5654724be2be37a6b7089661b89246cf682))
+- **express:** preserve SDK request bodies and isolate request context via ALS ([473ffda](https://github.com/niledatabase/nile-js/commit/473ffda68d41bee964ac079f9204b5ae6c12f30c)), closes [#1049](https://github.com/niledatabase/nile-js/issues/1049)
+
+## [5.3.3-alpha.0](https://github.com/niledatabase/nile-js/compare/v5.3.2-alpha.2...v5.3.3-alpha.0) (2026-12-01)
+
+**Note:** Version bump only for package @niledatabase/express
+
 ## [5.3.2](https://github.com/niledatabase/nile-js/compare/v5.3.2-alpha.2...v5.3.2) (2026-12-01)
 
 **Note:** Version bump only for package @niledatabase/express

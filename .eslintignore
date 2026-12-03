@@ -1,8 +1,0 @@
-dist
-lib/nile/src/generated
-node_modules
-!.storybook
-storybook-static
-.log
-.yarn/*
-apps/nextjs-boilerplate/components/ui/form.tsx

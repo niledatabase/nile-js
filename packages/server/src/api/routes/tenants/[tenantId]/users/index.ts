@@ -3,7 +3,7 @@ import { Config } from '../../../../../utils/Config';
 import {
   DefaultNileAuthRoutes,
   isUUID,
-  urlMatches,
+  matchRoutePattern,
 } from '../../../../utils/routes';
 import { Routes } from '../../../../types';
 
@@ -16,7 +16,7 @@ export default async function route(request: Request, config: Config) {
   const { info } = config.logger(`[ROUTES][${key}]`);
 
   const yurl = new URL(request.url);
-  const [, tenantId] = yurl.pathname.split('/').reverse();
+  const [, tenantId] = yurl.pathname.replace(/\/+$/, '').split('/').reverse();
 
   if (!tenantId) {
     info('No tenant id found in path');
@@ -35,17 +35,7 @@ export default async function route(request: Request, config: Config) {
 }
 
 export function matches(configRoutes: Routes, request: Request): boolean {
-  const url = new URL(request.url);
-  const [userId, possibleTenantId, tenantId] = url.pathname
-    .split('/')
-    .reverse();
-  let route = configRoutes[key]
-    .replace('{tenantId}', tenantId)
-    .replace('{userId}', userId);
-  if (userId === 'users') {
-    route = configRoutes[key].replace('{tenantId}', possibleTenantId);
-  }
-  return urlMatches(request.url, route);
+  return matchRoutePattern(request.url, configRoutes[key]);
 }
 
 export async function fetchTenantUsers(
@@ -77,9 +67,12 @@ export async function fetchTenantUsers(
   if (params?.tenantId) {
     q.set('tenantId', params.tenantId);
   }
+  const queryString = q.toString();
   const clientUrl = `${config.serverOrigin}${
     config.routePrefix
-  }${DefaultNileAuthRoutes.TENANT_USERS.replace('{tenantId}', tenantId)}`;
+  }${DefaultNileAuthRoutes.TENANT_USERS.replace('{tenantId}', tenantId)}${
+    queryString ? `?${queryString}` : ''
+  }`;
 
   const m = method ?? 'GET';
   const init: RequestInit = {

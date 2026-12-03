@@ -1,4 +1,4 @@
-import { apiRoutes } from '../../../../utils/routes';
+import { apiRoutes, isUUID } from '../../../../utils/routes';
 import { Config } from '../../../../../utils/Config';
 import request from '../../../../utils/request';
 
@@ -38,7 +38,10 @@ export async function GET(
   init: RequestInit & { request: Request }
 ) {
   const yurl = new URL(init.request.url);
-  const [, tenantId] = yurl.pathname.split('/').reverse();
+  const [, tenantId] = yurl.pathname.replace(/\/+$/, '').split('/').reverse();
+  if (!isUUID(tenantId)) {
+    return new Response('Invalid tenantId', { status: 400 });
+  }
 
   const url = `${apiRoutes(config.apiUrl).TENANT_USERS(tenantId)}`;
   return await request(url, init, config);

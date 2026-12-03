@@ -3,6 +3,44 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [5.3.3-alpha.5](https://github.com/niledatabase/nile-js/compare/v5.3.3-alpha.4...v5.3.3-alpha.5) (2026-12-03)
+
+### Bug Fixes
+
+- **react:** make SessionProvider SSR snapshot environment-independent ([e9bd84d](https://github.com/niledatabase/nile-js/commit/e9bd84d7f28b45a3042906814adbdec4f30de3fe)), closes [#418](https://github.com/niledatabase/nile-js/issues/418)
+
+## [5.3.3-alpha.4](https://github.com/niledatabase/nile-js/compare/v5.3.3-alpha.3...v5.3.3-alpha.4) (2026-12-03)
+
+**Note:** Version bump only for package @niledatabase/react
+
+## [5.3.3-alpha.3](https://github.com/niledatabase/nile-js/compare/v5.3.3-alpha.2...v5.3.3-alpha.3) (2026-12-03)
+
+### Bug Fixes
+
+- **packaging:** standardize exports, peerDependencies, and build order ([9e4dce5](https://github.com/niledatabase/nile-js/commit/9e4dce53e64e981cdc06e1a9d9d6c4e68dc7e7b3)), closes [#1064](https://github.com/niledatabase/nile-js/issues/1064)
+- **ts,packaging:** fix public types, tsconfigs, and workspace hygiene ([6a2d39f](https://github.com/niledatabase/nile-js/commit/6a2d39fc493e38e667aa48fcde677a924f776927)), closes [#1068](https://github.com/niledatabase/nile-js/issues/1068)
+
+## [5.3.3-alpha.2](https://github.com/niledatabase/nile-js/compare/v5.3.3-alpha.1...v5.3.3-alpha.2) (2026-12-03)
+
+### Bug Fixes
+
+- **react,client:** fix form a11y, SSO buttons, observable, and broadcast ([dd93757](https://github.com/niledatabase/nile-js/commit/dd93757ba70d4a59f4feec136a5b752b61c9f7bd)), closes [#1067](https://github.com/niledatabase/nile-js/issues/1067)
+- **react:** fix EmailSignInButton, SessionProvider, fetch utils, and components ([ff0d9c9](https://github.com/niledatabase/nile-js/commit/ff0d9c9e28dc4e314d841fd48932909ef4c201be)), closes [#1063](https://github.com/niledatabase/nile-js/issues/1063)
+- **server,client,react:** address review findings and scoped-context nesting ([2efb561](https://github.com/niledatabase/nile-js/commit/2efb56190c48624c4ba76107099a9d0b7284ef45))
+- **server,client,react:** fix swagger specs, dead files, and SDK ergonomics ([e32f795](https://github.com/niledatabase/nile-js/commit/e32f7955b7cb5c8563b066df791051b86e02359c)), closes [#1069](https://github.com/niledatabase/nile-js/issues/1069)
+
+## [5.3.3-alpha.1](https://github.com/niledatabase/nile-js/compare/v5.3.3-alpha.0...v5.3.3-alpha.1) (2026-12-01)
+
+### Bug Fixes
+
+- **client,react:** fix SessionProvider snapshot reactivity and session cache freeze ([b40196a](https://github.com/niledatabase/nile-js/commit/b40196a90b8a4daa1dd416e8bf114bf9ebf2956a)), closes [#1052](https://github.com/niledatabase/nile-js/issues/1052)
+- **client,react:** sanitize redirect URLs and harden MFA challenge flows ([92ec22a](https://github.com/niledatabase/nile-js/commit/92ec22a3bf013d1d74268e2a20816be5e60b3d49)), closes [#1053](https://github.com/niledatabase/nile-js/issues/1053)
+- **react:** deduplicate peer dependencies and eliminate SSR QueryClient singletons ([1c78acb](https://github.com/niledatabase/nile-js/commit/1c78acb2e0a1076eddc805e15de07bf35f97993f)), closes [#1056](https://github.com/niledatabase/nile-js/issues/1056)
+
+## [5.3.3-alpha.0](https://github.com/niledatabase/nile-js/compare/v5.3.2-alpha.2...v5.3.3-alpha.0) (2026-12-01)
+
+**Note:** Version bump only for package @niledatabase/react
+
 ## [5.3.2](https://github.com/niledatabase/nile-js/compare/v5.3.2-alpha.2...v5.3.2) (2026-12-01)
 
 **Note:** Version bump only for package @niledatabase/react

@@ -6,7 +6,7 @@ import { useQueryClientOrDefault } from '../../lib/queryClient';
 
 import { MutateFnParams, Params } from './types';
 
-export function useResetPassword(params?: Params) {
+export function useResetPasswordMutation(params?: Params) {
   const {
     auth,
     baseUrl = '',
@@ -18,9 +18,8 @@ export function useResetPassword(params?: Params) {
     onError,
     onSuccess,
     redirect = false,
-    client: paramsClient,
   } = params ?? {};
-  const queryClient = useQueryClientOrDefault(client ?? paramsClient);
+  const queryClient = useQueryClientOrDefault(client);
   const mutation = useMutation(
     {
       mutationFn: async (_data: MutateFnParams) => {
@@ -38,7 +37,7 @@ export function useResetPassword(params?: Params) {
         });
       },
       onSuccess: (data) => {
-        onSuccess && onSuccess(data);
+        onSuccess?.(data);
       },
       onError,
     },
@@ -47,10 +46,14 @@ export function useResetPassword(params?: Params) {
 
   useCsrf(params);
 
-  return mutation.mutate;
+  return mutation;
 }
 
-export function useForgotPassword(params?: Params) {
+export function useResetPassword(params?: Params) {
+  return useResetPasswordMutation(params).mutate;
+}
+
+export function useForgotPasswordMutation(params?: Params) {
   const {
     auth,
     baseUrl = '',
@@ -62,9 +65,8 @@ export function useForgotPassword(params?: Params) {
     onError,
     onSuccess,
     redirect = false,
-    client: paramsClient,
   } = params ?? {};
-  const queryClient = useQueryClientOrDefault(client ?? paramsClient);
+  const queryClient = useQueryClientOrDefault(client);
   const mutation = useMutation(
     {
       mutationFn: async (_data: { password: string }) => {
@@ -82,7 +84,7 @@ export function useForgotPassword(params?: Params) {
         });
       },
       onSuccess: (data) => {
-        onSuccess && onSuccess(data);
+        onSuccess?.(data);
       },
       onError,
     },
@@ -91,5 +93,9 @@ export function useForgotPassword(params?: Params) {
 
   useCsrf(params);
 
-  return mutation.mutate;
+  return mutation;
+}
+
+export function useForgotPassword(params?: Params) {
+  return useForgotPasswordMutation(params).mutate;
 }

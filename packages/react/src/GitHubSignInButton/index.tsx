@@ -1,52 +1,21 @@
 'use client';
 
 import React from 'react';
-import { Slot } from '@radix-ui/react-slot';
-import { signIn } from '@niledatabase/client';
 
-import { cn } from '../../lib/utils';
-import { buttonVariants, ButtonProps } from '../../components/ui/button';
+import { ButtonProps } from '../../components/ui/button';
+import { SSOButton } from '../SSOButton';
 import { SSOButtonProps } from '../types';
 
-const GitHubSignInButton = ({
-  callbackUrl,
-  className,
-  buttonText = 'Continue with GitHub',
-  variant,
-  size,
-  init,
-  asChild = false,
-  auth,
-  fetchUrl,
-  baseUrl,
-  onClick,
-  ...props
-}: ButtonProps & SSOButtonProps) => {
-  const Comp = asChild ? Slot : 'button';
-  return (
-    <Comp
-      data-slot="github-button"
-      className={cn(
-        buttonVariants({ variant, size, className }),
-        'bg-black hover:bg-slate-800 pl-[3px] text-white gap-4 transition-colors shadow-md'
-      )}
-      onClick={async (e) => {
-        const res = await signIn('github', {
-          callbackUrl,
-          init,
-          auth,
-          fetchUrl,
-          baseUrl,
-        });
-        onClick && onClick(e, res);
-      }}
-      {...props}
-    >
-      <Icon />
-      {buttonText}
-    </Comp>
-  );
-};
+const GitHubSignInButton = (props: ButtonProps & SSOButtonProps) => (
+  <SSOButton
+    provider="github"
+    dataSlot="github-button"
+    defaultButtonText="Continue with GitHub"
+    providerClassName="bg-black hover:bg-slate-800 pl-[3px] text-white gap-4 transition-colors shadow-md"
+    icon={<Icon />}
+    {...props}
+  />
+);
 
 GitHubSignInButton.displayName = 'GitHubSignInButton';
 export default GitHubSignInButton;
@@ -54,6 +23,8 @@ export default GitHubSignInButton;
 const Icon = () => {
   return (
     <svg
+      aria-hidden="true"
+      focusable="false"
       xmlns="http://www.w3.org/2000/svg"
       viewBox="0 0 32.58 31.77"
       fill="currentColor"

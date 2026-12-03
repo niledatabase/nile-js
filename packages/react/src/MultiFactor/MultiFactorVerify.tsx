@@ -1,17 +1,19 @@
 import * as React from 'react';
-import { mfa } from '@niledatabase/client';
+import { mfa, sanitizeRedirectUrl } from '@niledatabase/client';
 
 import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
 import { cn } from '../../lib/utils';
 
 import RecoveryCodeForm from './RecoveryCodeForm';
+import { clearMfaChallenge, readMfaChallenge } from './storage';
 
 type MfaVerifyFormProps = {
   token: string;
   scope: 'setup' | 'challenge';
   method: 'email' | 'authenticator';
   remove?: boolean;
+  signInHref?: string;
   onSuccess?: (scope: 'setup' | 'challenge') => void;
 };
 
@@ -22,9 +24,9 @@ export function MultiFactorVerify({
   scope,
   method,
   remove,
+  signInHref = '/mfa',
   onSuccess,
 }: MfaVerifyFormProps) {
-  const timer = React.useRef<NodeJS.Timeout>(undefined);
   const [values, setValues] = React.useState<string[]>(
     Array(CODE_LENGTH).fill('')
   );
@@ -38,6 +40,7 @@ export function MultiFactorVerify({
   const errorId = React.useId();
 
   const inputRefs = React.useRef<Array<HTMLInputElement | null>>([]);
+  const safeSignInHref = sanitizeRedirectUrl(signInHref, { fallback: '/mfa' });
 
   React.useEffect(() => {
     if (!showRecoveryInput) {
@@ -46,7 +49,16 @@ export function MultiFactorVerify({
   }, [showRecoveryInput]);
 
   React.useEffect(() => {
-    setChallengeToken(token);
+    if (token) {
+      setChallengeToken(token);
+      return;
+    }
+    const stored = readMfaChallenge();
+    if (stored?.token) {
+      setChallengeToken(stored.token);
+    } else {
+      setChallengeToken('');
+    }
   }, [token]);
 
   const handleInputChange =
@@ -144,25 +156,33 @@ export function MultiFactorVerify({
         remove,
       });
       if (result?.ok) {
-        onSuccess?.(result.scope);
+        clearMfaChallenge();
+        onSuccess?.(result.scope ?? scope);
+      } else if (
+        result &&
+        typeof result === 'object' &&
+        'url' in result &&
+        typeof result.url === 'string'
+      ) {
+        const base =
+          typeof window !== 'undefined' && window.location?.origin
+            ? window.location.origin
+            : 'http://localhost';
+        const url = new URL(result.url, base);
+        setError(
+          url.searchParams.get('error') ??
+            'We ran into a problem verifying the code. Please try again.'
+        );
       } else {
-        const url = new URL(result.url);
-        setError(url.searchParams.get('error'));
+        setError('We ran into a problem verifying the code. Please try again.');
       }
-    } catch (cause) {
+    } catch {
       setError('We ran into a problem verifying the code. Please try again.');
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  React.useEffect(() => {
-    () => {
-      if (timer.current) {
-        clearTimeout(timer.current);
-      }
-    };
-  }, []);
   const handleDisableRecovery = () => {
     setShowRecoveryInput(false);
     setValues(Array(CODE_LENGTH).fill(''));
@@ -242,19 +262,19 @@ export function MultiFactorVerify({
               >
                 Error: {error}
               </p>
-              <Button variant="outline">
-                <a href="/mfa">Back to sign in</a>
+              <Button variant="outline" asChild>
+                <a href={safeSignInHref}>Back to sign in</a>
               </Button>
             </div>
           ) : null}
         </form>
       )}
       {error === 'Invalid MFA code' ? (
-        <Button variant="link">
-          <a href="/mfa">Return to sign in</a>
+        <Button variant="link" asChild>
+          <a href={safeSignInHref}>Return to sign in</a>
         </Button>
       ) : null}
-      {!showRecoveryInput && !error ? (
+      {!showRecoveryInput ? (
         <div className="flex justify-center">
           <Button
             type="button"

@@ -3,6 +3,25 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [5.3.3-alpha.2](https://github.com/niledatabase/nile-js/compare/v5.3.3-alpha.1...v5.3.3-alpha.2) (2026-12-03)
+
+### Bug Fixes
+
+- **react:** fix EmailSignInButton, SessionProvider, fetch utils, and components ([ff0d9c9](https://github.com/niledatabase/nile-js/commit/ff0d9c9e28dc4e314d841fd48932909ef4c201be)), closes [#1063](https://github.com/niledatabase/nile-js/issues/1063)
+- **server,client,react:** fix swagger specs, dead files, and SDK ergonomics ([e32f795](https://github.com/niledatabase/nile-js/commit/e32f7955b7cb5c8563b066df791051b86e02359c)), closes [#1069](https://github.com/niledatabase/nile-js/issues/1069)
+
+## [5.3.3-alpha.1](https://github.com/niledatabase/nile-js/compare/v5.3.3-alpha.0...v5.3.3-alpha.1) (2026-12-01)
+
+### Bug Fixes
+
+- address PR review findings across server, adapters, and kitchensink ([18e9a56](https://github.com/niledatabase/nile-js/commit/18e9a5654724be2be37a6b7089661b89246cf682))
+- **kitchensink:** authenticate invite actions, scope tenant queries, and fix unsafe examples ([0038e9a](https://github.com/niledatabase/nile-js/commit/0038e9a68cdcd4fdbada654af6008a723c50b80c)), closes [#1054](https://github.com/niledatabase/nile-js/issues/1054)
+- **react:** deduplicate peer dependencies and eliminate SSR QueryClient singletons ([1c78acb](https://github.com/niledatabase/nile-js/commit/1c78acb2e0a1076eddc805e15de07bf35f97993f)), closes [#1056](https://github.com/niledatabase/nile-js/issues/1056)
+
+## [5.3.3-alpha.0](https://github.com/niledatabase/nile-js/compare/v5.3.2-alpha.2...v5.3.3-alpha.0) (2026-12-01)
+
+**Note:** Version bump only for package @niledatabase/nextjs-kitchensink
+
 ## [5.3.2](https://github.com/niledatabase/nile-js/compare/v5.3.2-alpha.2...v5.3.2) (2026-12-01)
 
 **Note:** Version bump only for package @niledatabase/nextjs-kitchensink

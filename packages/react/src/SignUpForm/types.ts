@@ -1,4 +1,4 @@
-import { PrefetchParams } from 'packages/react/lib/utils';
+import { PrefetchParams } from '../../lib/utils';
 
 // could probably add CreateTenantUserRequest too.
 export type SignUpInfo = {

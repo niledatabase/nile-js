@@ -1,0 +1,164 @@
+name: Publish @niledatabase packages
+
+on:
+  push:
+    branches:
+      - main
+      - stable
+
+concurrency:
+  group: publish-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: "!contains(github.event.head_commit.message, '[skip ci]')"
+    runs-on: ubuntu-latest
+    outputs:
+      changed: ${{ steps.version.outputs.changed }}
+      version: ${{ steps.version.outputs.version }}
+    permissions:
+      contents: write
+      packages: write
+      id-token: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          ref: ${{ github.ref_name }}
+          token: ${{ github.ref_name == 'main' && secrets.PAT || secrets.GITHUB_TOKEN }}
+
+      - name: Enable Corepack before setting up Node
+        run: corepack enable
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24.x"
+          cache: "yarn"
+
+      - name: Ensure npm >= 11.5.1 for OIDC Trusted Publishing
+        run: |
+          npm --version
+          node -e "const [maj, min, pat] = require('child_process').execSync('npm --version', {encoding:'utf8'}).trim().split('.').map(Number); if (maj < 11 || (maj === 11 && min < 5) || (maj === 11 && min === 5 && pat < 1)) process.exit(1);" || npm install -g npm@latest
+          npm --version
+
+      - name: Install dependencies
+        run: yarn install --immutable
+
+      - name: Build @niledatabase/packages
+        run: yarn build
+
+      - name: Version
+        id: version
+        env:
+          GITHUB_TOKEN: ${{ github.ref_name == 'main' && secrets.PAT || secrets.GITHUB_TOKEN }}
+        run: |
+          BEFORE=$(git rev-parse HEAD)
+          git config user.name "${{ github.actor }}"
+          git config user.email "${{ github.actor }}@users.noreply.github.com"
+          if [ "${{ github.ref_name }}" = "stable" ]; then
+            npx lerna version --conventional-graduate --force-publish --conventional-commits --message "chore(release): %s [skip ci]" --yes
+          else
+            npx lerna version --conventional-prerelease --force-publish --conventional-commits --message "chore(release): %s [skip ci]" --yes
+          fi
+          AFTER=$(git rev-parse HEAD)
+          if [ "$BEFORE" != "$AFTER" ]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            echo "version=$(node -p "require('./lerna.json').version")" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Allow matching alpha peerDependencies in prerelease tarballs
+        if: github.ref_name != 'stable' && steps.version.outputs.changed == 'true'
+        run: |
+          node -e '
+            const fs = require("fs");
+            const pkgs = [
+              "packages/client",
+              "packages/server",
+              "packages/react",
+              "packages/express",
+              "packages/elysia",
+              "packages/nextjs",
+              "packages/nitro",
+            ];
+            for (const dir of pkgs) {
+              const file = `${dir}/package.json`;
+              const pkg = JSON.parse(fs.readFileSync(file, "utf8"));
+              if (!pkg.peerDependencies) continue;
+              let changed = false;
+              for (const [dep, range] of Object.entries(pkg.peerDependencies)) {
+                if (dep.startsWith("@niledatabase/") && !range.includes(pkg.version)) {
+                  pkg.peerDependencies[dep] = `${range} || ^${pkg.version}`;
+                  changed = true;
+                }
+              }
+              if (changed) {
+                fs.writeFileSync(file, JSON.stringify(pkg, null, 2) + "\n");
+                console.log(`Updated prerelease peerDependencies in ${file}`);
+              }
+            }
+          '
+
+      - name: Publish to npm (OIDC Trusted Publishing)
+        if: steps.version.outputs.changed == 'true'
+        run: |
+          rm -f .npmrc
+          TAG="${{ github.ref_name == 'stable' && 'latest' || 'alpha' }}"
+          for pkg in packages/client packages/server packages/react packages/express packages/elysia packages/nextjs packages/nitro; do
+            echo "Publishing $pkg with dist-tag=$TAG via npm OIDC..."
+            npm publish "./$pkg" --access public --provenance --tag "$TAG" --registry https://registry.npmjs.org/
+          done
+
+      - name: Publish to GitHub Packages
+        if: steps.version.outputs.changed == 'true'
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cat > .npmrc << 'EOF'
+          @niledatabase:registry=https://npm.pkg.github.com/
+          //npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN}
+          EOF
+          TAG="${{ github.ref_name == 'stable' && 'latest' || 'alpha' }}"
+          for pkg in packages/client packages/server packages/react packages/express packages/elysia packages/nextjs packages/nitro; do
+            echo "Publishing $pkg with dist-tag=$TAG to GitHub Packages..."
+            npm publish "./$pkg" --tag "$TAG" --registry https://npm.pkg.github.com/
+          done
+
+      - name: Create GitHub Release
+        if: github.ref_name == 'stable' && steps.version.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG=$(git describe --tags --exact-match HEAD)
+          gh release create "$TAG" --title "$TAG" --generate-notes
+
+      - name: Clean up npmrc
+        if: always()
+        run: rm -f .npmrc
+
+  verify-published:
+    needs: publish
+    if: needs.publish.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24.x"
+
+      - name: Verify published packages via clean npm install
+        env:
+          PUBLISHED_VERSION: ${{ needs.publish.outputs.version }}
+          PUBLISHED_TAG: ${{ github.ref_name == 'stable' && 'latest' || 'alpha' }}
+        run: |
+          node scripts/smoke-test-packages.mjs --mode=registry --version="$PUBLISHED_VERSION" --tag="$PUBLISHED_TAG"

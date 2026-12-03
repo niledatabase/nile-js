@@ -32,7 +32,7 @@ export type CTX = {
   getLastUsed: () => Context;
 };
 
-// eslint-disable-next-line @typescript-eslint/no-unused-vars, @typescript-eslint/no-explicit-any
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Any = any;
 export type ExtensionResult<TParams> = {
   id: string;
@@ -41,7 +41,10 @@ export type ExtensionResult<TParams> = {
   onRequest?: (params: TParams, ctx: CTX) => void | Promise<void | RequestInit>;
 
   // Called after response is generated - probably a response
-  onResponse?: (params: TParams, ctx: CTX) => void | Promise<void>;
+  onResponse?: (
+    params: TParams,
+    ctx: CTX
+  ) => void | Response | Promise<void | Response>;
 
   // called before requests to nile-auth, before onRequest
   // used for making sure the request is an actual `Request` object (or handles otherwise)
@@ -51,10 +54,12 @@ export type ExtensionResult<TParams> = {
   onConfigure?: (instance: Server) => void;
 
   // sets the context for the user id
-  withUserId?: () => string;
+  withUserId?: () =>
+    string | null | undefined | Promise<string | null | undefined>;
 
   // sets the context for the tenant id
-  withTenantId?: () => string;
+  withTenantId?: () =>
+    string | null | undefined | Promise<string | null | undefined>;
 
   replace?: {
     handlers: (handlers: NileHandlers) => Any;
@@ -75,7 +80,11 @@ export enum ExtensionState {
   withTenantId = 'withTenantId',
   withUserId = 'withUserId',
 }
-export type NilePoolConfig = PoolConfig & { afterCreate?: AfterCreate };
+export type NilePoolConfig = PoolConfig & {
+  afterCreate?: AfterCreate;
+  /** Maximum number of tenant/user pools retained simultaneously (LRU evicted). Defaults to 100. */
+  maxPools?: number;
+};
 export type LoggerType = {
   info: (args: unknown | unknown[]) => void;
   warn: (args: unknown | unknown[]) => void;
@@ -260,17 +269,34 @@ export type NileRequest<T> = NRequest<T> | T;
 export const APIErrorErrorCodeEnum = {
   InternalError: 'internal_error',
   BadRequest: 'bad_request',
+  UnsupportedOperation: 'unsupported_operation',
   EntityNotFound: 'entity_not_found',
   DuplicateEntity: 'duplicate_entity',
   InvalidCredentials: 'invalid_credentials',
   UnknownOidcProvider: 'unknown_oidc_provider',
+  UnknownOidcParty: 'unknown_oidc_party',
   ProviderAlreadyExists: 'provider_already_exists',
   ProviderConfigError: 'provider_config_error',
   ProviderMismatch: 'provider_mismatch',
   ProviderUpdateError: 'provider_update_error',
+  ProviderDisabled: 'provider_disabled',
   SessionStateMissing: 'session_state_missing',
   SessionStateMismatch: 'session_state_mismatch',
   OidcCodeMissing: 'oidc_code_missing',
+  TenantNotFound: 'tenant_not_found',
+  ConstraintViolation: 'constraint_violation',
+  SqlException: 'sql_exception',
+  DbCreationFailure: 'db_creation_failure',
+  DbStatusFailure: 'db_status_failure',
+  DbInitializationFailure: 'db_initialization_failure',
+  DbConfigMissing: 'db_config_missing',
+  UnauthorizedWorkspaceAccess: 'unauthorized_workspace_access',
+  EmailSendFailure: 'email_send_failure',
+  JdbcException: 'jdbc_exception',
+  OidcException: 'oidc_exception',
+  RegionMismatch: 'region_mismatch',
+  CredentialCreationFailure: 'credential_creation_failure',
+  CredentialPropagationFailure: 'credential_propagation_failure',
 } as const;
 export type APIErrorErrorCodeEnum =
   (typeof APIErrorErrorCodeEnum)[keyof typeof APIErrorErrorCodeEnum];

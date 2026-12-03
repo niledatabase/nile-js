@@ -2,8 +2,8 @@ import { Routes } from '../../types';
 import {
   DefaultNileAuthRoutes,
   isUUID,
+  matchRoutePattern,
   prefixAppRoute,
-  urlMatches,
 } from '../../utils/routes';
 import { Config } from '../../../utils/Config';
 import { ctx } from '../../utils/request-context';
@@ -30,7 +30,13 @@ export default async function route(request: Request, config: Config) {
   }
 }
 export function matches(configRoutes: Routes, request: Request): boolean {
-  return urlMatches(request.url, configRoutes[key]);
+  if (matchRoutePattern(request.url, configRoutes[key])) {
+    return true;
+  }
+  return (
+    (request.method === 'GET' || request.method === 'PUT') &&
+    matchRoutePattern(request.url, configRoutes.USER)
+  );
 }
 
 export async function fetchUser(config: Config, method: 'PUT') {

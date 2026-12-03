@@ -1,4 +1,4 @@
-import { apiRoutes } from '../../../../utils/routes';
+import { apiRoutes, isUUID } from '../../../../utils/routes';
 import { Config } from '../../../../../utils/Config';
 import request from '../../../../utils/request';
 
@@ -8,8 +8,9 @@ import request from '../../../../utils/request';
  *   put:
  *    tags:
  *    - tenants
- *    summary: Obtains a specific tenant.
- *    operationId: updateTenant
+ *    summary: Accepts a tenant invite.
+ *    description: Accepts a pending invitation for the authenticated user to join a tenant.
+ *    operationId: acceptInvite
  *    parameters:
  *    - name: tenantId
  *      in: path
@@ -17,12 +18,12 @@ import request from '../../../../utils/request';
  *      schema:
  *        type: string
  *    responses:
- *      "201":
- *        description: update an existing tenant
- *        content:
- *          application/json:
- *            schema:
- *               $ref: '#/components/schemas/Tenant'
+ *      "200":
+ *        description: Tenant invite accepted
+ *        content: {}
+ *      "302":
+ *        description: Redirect after accepting tenant invite
+ *        content: {}
  *      "401":
  *        description: Unauthorized
  *        content:
@@ -30,7 +31,7 @@ import request from '../../../../utils/request';
  *            schema:
  *              $ref: '#/components/schemas/APIError'
  *      "404":
- *        description: Tenant not found
+ *        description: Tenant or invite not found
  *        content:
  *          application/json:
  *            schema:
@@ -41,12 +42,15 @@ export async function PUT(
   init: RequestInit & { request: Request }
 ) {
   const yurl = new URL(init.request.url);
-  const [, tenantId] = yurl.pathname.split('/').reverse();
+  const [, tenantId] = yurl.pathname.replace(/\/+$/, '').split('/').reverse();
   if (!tenantId) {
     return new Response(null, { status: 404 });
   }
+  if (!isUUID(tenantId)) {
+    return new Response('Invalid tenantId', { status: 400 });
+  }
   // this came as a get request, convert it to a put
-  if (yurl.searchParams.size > 0) {
+  if (init.request.method === 'GET' && yurl.searchParams.size > 0) {
     init.body = new URLSearchParams(yurl.searchParams).toString();
   }
   init.method = 'PUT';
@@ -60,8 +64,5 @@ export async function PUT(
       headers: res?.headers,
     });
   }
-  return new Response(res?.body, {
-    status: res?.status,
-    headers: res?.headers,
-  });
+  return res;
 }

@@ -1,4 +1,4 @@
-import { apiRoutes } from '../../../../../utils/routes';
+import { apiRoutes, isUUID } from '../../../../../utils/routes';
 import { Config } from '../../../../../../utils/Config';
 import fetch from '../../../../../utils/request';
 
@@ -12,6 +12,11 @@ import fetch from '../../../../../utils/request';
  *    operationId: deleteInvite
  *    parameters:
  *    - name: tenantId
+ *      in: path
+ *      required: true
+ *      schema:
+ *        type: string
+ *    - name: inviteId
  *      in: path
  *      required: true
  *      schema:
@@ -37,13 +42,21 @@ export async function DELETE(
   init: RequestInit & { request: Request }
 ) {
   const yurl = new URL(init.request.url);
-  const [inviteId, , tenantId] = yurl.pathname.split('/').reverse();
-  if (!tenantId) {
+  const [inviteId, , tenantId] = yurl.pathname
+    .replace(/\/+$/, '')
+    .split('/')
+    .reverse();
+  if (!tenantId || !inviteId) {
     return new Response(null, { status: 404 });
+  }
+  if (!isUUID(tenantId) || !isUUID(inviteId)) {
+    return new Response('Invalid tenantId or inviteId', { status: 400 });
   }
 
   init.method = 'DELETE';
-  const url = `${apiRoutes(config.apiUrl).INVITE(tenantId)}/${inviteId}`;
+  const url = `${apiRoutes(config.apiUrl).INVITE(
+    tenantId
+  )}/${encodeURIComponent(inviteId)}`;
 
   return await fetch(url, init, config);
 }

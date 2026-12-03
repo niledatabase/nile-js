@@ -4,23 +4,16 @@
  *   get:
  *     tags:
  *     - authentication
- *     summary: lists users in the tenant
- *     description: Returns information about the users within the tenant
- *       provided
+ *     summary: Initiates authentication sign-in
+ *     description: Initiates or returns the authentication sign-in flow
  *     operationId: signin
- *     parameters:
- *       - name: tenantId
- *         in: path
- *         required: true
- *         schema:
- *           type: string
  *     responses:
  *       "200":
- *         description: A list of users
- *         content:
- *           application/json:
- *             schema:
- *               $ref: '#/components/schemas/User'
+ *         description: Sign-in response
+ *         content: {}
+ *       "302":
+ *         description: Redirect to sign-in or callback URL
+ *         content: {}
  *       "404":
  *         description: Not found
  *         content: {}
@@ -31,7 +24,12 @@
 
 import { Routes } from '../../types';
 import { Config } from '../../../utils/Config';
-import { NileAuthRoutes, proxyRoutes, urlMatches } from '../../utils/routes';
+import {
+  isValidProviderSlug,
+  NileAuthRoutes,
+  proxyRoutes,
+  urlMatches,
+} from '../../utils/routes';
 import request from '../../utils/request';
 import { ctx } from '../../utils/request-context';
 
@@ -45,15 +43,16 @@ export default async function route(req: Request, config: Config) {
     headers: req.headers,
   };
   if (req.method === 'POST') {
-    const [provider] = new URL(req.url).pathname.split('/').reverse();
+    const [provider] = new URL(req.url).pathname
+      .replace(/\/+$/, '')
+      .split('/')
+      .reverse();
+    if (!provider || !isValidProviderSlug(provider)) {
+      return new Response('Invalid provider', { status: 400 });
+    }
 
-    url = `${proxyRoutes(config.apiUrl)[key]}/${provider}`;
+    url = `${proxyRoutes(config.apiUrl)[key]}/${encodeURIComponent(provider)}`;
   }
-
-  const passThroughUrl = new URL(req.url);
-  const params = new URLSearchParams(passThroughUrl.search);
-
-  url = `${url}${params.toString() !== '' ? `?${params.toString()}` : ''}`;
 
   const res = await request(url, { ...init, request: req }, config);
 

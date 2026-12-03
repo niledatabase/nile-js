@@ -12,35 +12,64 @@ type ServerResponse = {
   data?: Invite;
 };
 
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+async function requireTenantMembership(tenantId?: string | null) {
+  const me = await nile.users.getSelf();
+  if (!me || me instanceof Response) {
+    throw new Error('Unauthorized');
+  }
+  if (!tenantId || !UUID_REGEX.test(tenantId)) {
+    throw new Error('Invalid or missing tenant ID');
+  }
+  if (!Array.isArray(me.tenants) || !me.tenants.includes(tenantId)) {
+    throw new Error('Forbidden');
+  }
+  return { me, tenantId };
+}
+
 export async function resend(invite: Invite) {
-  // do I need this?
-  // the callback url is not there, need the SDK to pull the missing/correct callback
+  const cookieTenantId = (await cookies()).get('nile.tenant-id')?.value;
+  const { tenantId } = await requireTenantMembership(
+    invite.tenant_id ?? cookieTenantId
+  );
   const email = invite.identifier;
-  await nile.tenants.invite({
-    email,
-    callbackUrl: `/invites/handle-invite?email=${email}`,
+  if (!email) {
+    throw new Error('Invite email is required');
+  }
+
+  await nile.withContext({ tenantId }, async (ctxNile) => {
+    await ctxNile.tenants.invite({
+      email,
+      callbackUrl: `/invites/handle-invite?email=${encodeURIComponent(email)}`,
+    });
   });
   revalidatePath('/invites');
 }
 
 export async function deleteInvite(invite: Invite) {
-  (await nile.withContext({ tenantId: invite.tenant_id })).tenants.deleteInvite(
-    invite.id
-  );
+  const { tenantId } = await requireTenantMembership(invite.tenant_id);
+  await nile.withContext({ tenantId }, async (ctxNile) => {
+    await ctxNile.tenants.deleteInvite(invite.id);
+  });
 
   revalidatePath('/invites');
 }
 
-// you can't do this with the API, because that would be a crazy thing to do... unless there are roles, in which case, it's great
-// We assume you know what you're doing if you do something like this (all users can remove everyone, including themselves, lol. :sad:)
 export async function removeUser(user: User) {
-  // nile.tenant-id  cookie from the tenant selector - this will break in prod, so probably need a helper
-  const tenantId = (await cookies()).get('nile.tenant-id')?.value;
-  const { db } = await nile.withContext({ tenantId });
+  const cookieTenantId = (await cookies()).get('nile.tenant-id')?.value;
+  const { tenantId } = await requireTenantMembership(cookieTenantId);
+  if (!user?.id || !UUID_REGEX.test(user.id)) {
+    throw new Error('Invalid user ID');
+  }
 
-  await db.query('delete from users.tenant_users where user_id = $1', [
-    user.id,
-  ]);
+  await nile.withContext({ tenantId }, async (ctxNile) => {
+    await ctxNile.query(
+      'DELETE FROM users.tenant_users WHERE user_id = $1 AND tenant_id = $2',
+      [user.id, tenantId]
+    );
+  });
   revalidatePath('/invites');
 }
 
@@ -50,10 +79,32 @@ export async function inviteUser(
 ): Promise<ServerResponse> {
   'use server';
 
-  const email = formData.get('email') as string;
-  const response = await nile.tenants.invite({
-    email,
-    callbackUrl: `/invites/handle-invite?email=${email}`,
+  const me = await nile.users.getSelf();
+  if (!me || me instanceof Response) {
+    return { ok: false, message: 'Unauthorized' };
+  }
+
+  const email = formData.get('email');
+  if (typeof email !== 'string' || !email.trim()) {
+    return { ok: false, message: 'Email is required' };
+  }
+
+  const cookieTenantId = (await cookies()).get('nile.tenant-id')?.value;
+  const tenantId =
+    cookieTenantId && me.tenants.includes(cookieTenantId)
+      ? cookieTenantId
+      : me.tenants[0];
+  if (!tenantId) {
+    return { ok: false, message: 'No active tenant found' };
+  }
+
+  const response = await nile.withContext({ tenantId }, async (ctxNile) => {
+    return await ctxNile.tenants.invite({
+      email: email.trim(),
+      callbackUrl: `/invites/handle-invite?email=${encodeURIComponent(
+        email.trim()
+      )}`,
+    });
   });
   if (response instanceof Response) {
     return {
@@ -66,9 +117,14 @@ export async function inviteUser(
   return { ok: true, data: response };
 }
 
-// a handler for when the tenant changes in the selector. Maybe in the future it does this automatically.
 export async function setActiveTenant(tenantId: string) {
+  const { tenantId: verifiedTenantId } =
+    await requireTenantMembership(tenantId);
   const cooks = await cookies();
-  cooks.set('nile.tenant-id', tenantId);
+  cooks.set('nile.tenant-id', verifiedTenantId, {
+    sameSite: 'lax',
+    secure: process.env.NODE_ENV === 'production',
+    path: '/',
+  });
   revalidatePath('/invites');
 }

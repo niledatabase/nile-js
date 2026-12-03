@@ -4,3 +4,9 @@ export { SetupAuthenticator as MultiFactorAuthenticator } from './SetupAuthentic
 export { SetupEmail as MultiFactorEmail } from './SetupEmail';
 export { ChallengeContent as MultiFactorChallenge } from './ChallengeContent';
 export { MultiFactorVerify } from './MultiFactorVerify';
+export {
+  MFA_CHALLENGE_STORAGE_KEY,
+  storeMfaChallenge,
+  readMfaChallenge,
+  clearMfaChallenge,
+} from './storage';

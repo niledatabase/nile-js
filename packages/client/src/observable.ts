@@ -1,6 +1,10 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-function isEqual(a: any, b: any): boolean {
-  if (a === b) return true; // Same reference or primitive value
+export function isEqual(
+  a: any,
+  b: any,
+  seen: WeakMap<object, Set<object>> = new WeakMap()
+): boolean {
+  if (a === b || (Number.isNaN(a) && Number.isNaN(b))) return true;
 
   if (
     typeof a !== 'object' ||
@@ -8,19 +12,47 @@ function isEqual(a: any, b: any): boolean {
     a === null ||
     b === null
   ) {
-    return false; // If one of them is not an object (or is null), return false
+    return false;
   }
 
-  if (Array.isArray(a) !== Array.isArray(b)) return false; // One is an array, the other isn't
+  if (a instanceof Date || b instanceof Date) {
+    return (
+      a instanceof Date &&
+      b instanceof Date &&
+      (a.getTime() === b.getTime() ||
+        (Number.isNaN(a.getTime()) && Number.isNaN(b.getTime())))
+    );
+  }
+
+  if (a instanceof RegExp || b instanceof RegExp) {
+    return (
+      a instanceof RegExp &&
+      b instanceof RegExp &&
+      a.source === b.source &&
+      a.flags === b.flags
+    );
+  }
+
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+
+  let seenForA = seen.get(a);
+  if (seenForA?.has(b)) {
+    return true;
+  }
+  if (!seenForA) {
+    seenForA = new Set();
+    seen.set(a, seenForA);
+  }
+  seenForA.add(b);
 
   const keysA = Object.keys(a);
   const keysB = Object.keys(b);
 
-  if (keysA.length !== keysB.length) return false; // Different number of keys
+  if (keysA.length !== keysB.length) return false;
 
   for (const key of keysA) {
-    if (!keysB.includes(key) || !isEqual(a[key], b[key])) {
-      return false; // Key missing or values are not deeply equal
+    if (!keysB.includes(key) || !isEqual(a[key], b[key], seen)) {
+      return false;
     }
   }
 
@@ -37,7 +69,6 @@ export function createObservableObject<T = Record<string, unknown>>(
   const eventTarget = new EventTarget();
   const listeners = new Map();
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const handler: ProxyHandler<any> = {
     set(target, key, value) {
       const prev = target[key];

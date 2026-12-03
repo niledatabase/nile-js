@@ -88,64 +88,67 @@ export default async function request(
     debug(`Obtained origin from config.origin ${config.origin}`);
     updatedHeaders.set(HEADER_ORIGIN, config.origin);
   } else {
-    const passedOrigin = request.headers.get(HEADER_ORIGIN);
-    if (passedOrigin) {
-      updatedHeaders.set(HEADER_ORIGIN, passedOrigin);
+    // Never trust client-supplied nile-origin headers on incoming requests.
+    // Derive origin from server-side context host header or incoming request URL origin.
+    const { headers } = ctx.get();
+    const host = headers.get('host');
+    if (host && isSafeHost(host)) {
+      const serverSideOrigin = `${getProtocolFromHeaders(headers)}://${host}`;
+      updatedHeaders.set(HEADER_ORIGIN, serverSideOrigin);
+
+      debug(`Obtained origin from server side headers ${serverSideOrigin}`);
     } else {
-      // REST requests won't have a context
-      const { headers } = ctx.get();
-      const host = headers.get('host');
-      if (host) {
-        const serverSideOrigin = `${getProtocolFromHeaders(headers)}://${host}`;
-        updatedHeaders.set(HEADER_ORIGIN, serverSideOrigin);
+      const reqOrigin =
+        config.routePrefix !== DEFAULT_PREFIX
+          ? `${requestUrl.origin}${config.routePrefix}`
+          : requestUrl.origin;
 
-        debug(`Obtained origin from server side headers ${serverSideOrigin}`);
-      } else {
-        const reqOrigin =
-          config.routePrefix !== DEFAULT_PREFIX
-            ? `${requestUrl.origin}${config.routePrefix}`
-            : requestUrl.origin;
-
-        updatedHeaders.set(HEADER_ORIGIN, reqOrigin);
-        debug(`Obtained origin from request ${reqOrigin}`);
-      }
+      updatedHeaders.set(HEADER_ORIGIN, reqOrigin);
+      debug(`Obtained origin from request ${reqOrigin}`);
     }
   }
   const params = { ...init };
 
+  const lowerMethod = params.method?.toLowerCase();
+  const bodyStream = _init.body ?? _init.request?.body ?? request.body;
+
   if (
-    params.method?.toLowerCase() === 'post' ||
-    params.method?.toLowerCase() === 'put'
+    lowerMethod === 'post' ||
+    lowerMethod === 'put' ||
+    (lowerMethod === 'delete' && bodyStream != null)
   ) {
     try {
-      updatedHeaders.set('content-type', 'application/json');
-
-      const bodyStream = _init.body ?? _init.request?.body ?? request.body;
       let bodyText: string;
 
       if (bodyStream === request.body) {
         try {
           bodyText = await request.clone().text();
-        } catch (e) {
+        } catch {
           bodyText = await new Response(bodyStream).text();
         }
       } else {
         bodyText = await new Response(bodyStream).text();
       }
 
-      // try to parse JSON, fallback to text if not
-      try {
-        params.body = JSON.stringify(JSON.parse(bodyText));
-      } catch {
-        updatedHeaders.set('content-type', 'application/x-www-form-urlencoded');
-        params.body = bodyText;
+      if (lowerMethod !== 'delete' || bodyText.length > 0) {
+        updatedHeaders.set('content-type', 'application/json');
+        // try to parse JSON, fallback to text if not
+        try {
+          params.body = JSON.stringify(JSON.parse(bodyText));
+        } catch {
+          updatedHeaders.set(
+            'content-type',
+            'application/x-www-form-urlencoded'
+          );
+          params.body = bodyText;
+        }
       }
-    } catch (e) {
+    } catch {
       error('Failed to parse request body');
     }
   }
   params.headers = updatedHeaders;
-  const fullUrl = `${url}${requestUrl.search}`;
+  const fullUrl = mergeQueryParams(url, requestUrl.searchParams);
 
   if (config.debug) {
     // something going on with `fetch` in nextjs, possibly other places
@@ -177,11 +180,9 @@ export default async function request(
       );
     });
     const res = stripDecodedResponseHeaders(fetchedRes);
-    const loggingRes = typeof res?.clone === 'function' ? res?.clone() : null;
     info(`[${params.method ?? 'GET'}] ${fullUrl}`, {
       status: res?.status,
       statusText: res?.statusText,
-      text: await loggingRes?.text(),
     });
     const updatedRes =
       await config.extensionCtx?.runExtensions<Response | void>(
@@ -208,26 +209,76 @@ export default async function request(
   }
 }
 
+function mergeQueryParams(
+  targetUrl: string,
+  incomingParams: URLSearchParams
+): string {
+  if (!incomingParams || Array.from(incomingParams.keys()).length === 0) {
+    return targetUrl;
+  }
+  try {
+    const parsed = new URL(targetUrl);
+    const existingKeys = new Set(parsed.searchParams.keys());
+    incomingParams.forEach((value, key) => {
+      if (!existingKeys.has(key)) {
+        parsed.searchParams.append(key, value);
+      }
+    });
+    return parsed.toString();
+  } catch {
+    const sep = targetUrl.includes('?') ? '&' : '?';
+    return `${targetUrl}${sep}${incomingParams.toString()}`;
+  }
+}
+
+function isSafeHost(host: string): boolean {
+  return (
+    host.length > 0 &&
+    !/[\s/@\\]/.test(host) &&
+    // eslint-disable-next-line no-control-regex
+    !/[\x00-\x1f\x7f]/.test(host)
+  );
+}
+
 function getProtocolFromHeaders(
   headers: Headers | Record<string, string>
-): string {
+): 'http' | 'https' {
   const get = (key: string) =>
     headers instanceof Headers ? headers.get(key) : headers[key.toLowerCase()];
 
-  // Check x-forwarded-proto
+  // Check x-forwarded-proto (take first hop only and strictly validate)
   const xfp = get('x-forwarded-proto');
-  if (xfp) return xfp.toLowerCase();
+  if (xfp) {
+    const firstProto = xfp.split(',')[0].trim().toLowerCase();
+    if (firstProto === 'http' || firstProto === 'https') {
+      return firstProto;
+    }
+  }
 
   // Check Forwarded header
   const forwarded = get('forwarded');
   if (forwarded) {
-    const match = forwarded.match(/proto=(https?)/i);
-    if (match) return match[1].toLowerCase();
+    const match = forwarded.match(/proto=(https?)(?:[;,\s]|$)/i);
+    if (match) {
+      const proto = match[1].toLowerCase();
+      if (proto === 'http' || proto === 'https') {
+        return proto;
+      }
+    }
   }
 
   // Check referer or origin
   const ref = get('referer') || get('origin');
-  if (ref && ref.startsWith('https')) return 'https';
+  if (ref) {
+    try {
+      const parsed = new URL(ref);
+      if (parsed.protocol === 'https:') {
+        return 'https';
+      }
+    } catch {
+      // ignore malformed referer/origin
+    }
+  }
 
   return 'http'; // fallback
 }

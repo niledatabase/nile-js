@@ -3,6 +3,9 @@
   "license": "MIT",
   "version": "0.0.2",
   "private": true,
+  "engines": {
+    "node": ">=20.0.0"
+  },
   "workspaces": [
     "packages/*",
     "apps/*"
@@ -10,47 +13,52 @@
   "scripts": {
     "build:storybook": "yarn build && yarn workspace @niledatabase/react build:storybook",
     "dev:react": "yarn workspace @niledatabase/react dev",
-    "build": "yarn workspaces foreach --all  --exclude 'apps/*' run build",
-    "build:nextjs": "yarn workspaces foreach --all --topological run build",
+    "build": "yarn workspaces foreach --all --topological-dev --exclude 'apps/*' run build",
+    "build:nextjs": "yarn workspaces foreach --all --topological-dev run build",
     "start:nextjs": "yarn workspace @niledatabase/nextjs-kitchensink start",
     "lint": "yarn eslint . --max-warnings=0",
-    "postinstall": "husky install",
-    "prepare": "husky install",
+    "typecheck": "yarn tsc --noEmit && yarn tsc -p packages/server/tsconfig.json --noEmit && yarn tsc -p packages/client/tsconfig.json --noEmit && yarn tsc -p packages/react/tsconfig.json --noEmit && yarn tsc -p packages/express/tsconfig.json --noEmit && yarn tsc -p packages/elysia/tsconfig.json --noEmit && yarn tsc -p packages/nextjs/tsconfig.json --noEmit && yarn tsc -p packages/nitro/tsconfig.json --noEmit && yarn workspace @niledatabase/nextjs-kitchensink generate:snippets && yarn tsc -p apps/nextjs-kitchensink/tsconfig.json --noEmit",
+    "prepare": "husky",
     "publish": "yarn lerna publish",
+    "test": "yarn workspaces foreach --all --exclude 'apps/*' run test",
     "test:react": "yarn workspace @niledatabase/react test",
     "test:server": "yarn workspace @niledatabase/server test",
+    "test:server:integration": "yarn workspace @niledatabase/server test:integration",
     "test:client": "yarn workspace @niledatabase/client test",
     "test:express": "yarn workspace @niledatabase/express test",
-    "test:elysia": "yarn workspace @niledatabase/elysia test"
+    "test:elysia": "yarn workspace @niledatabase/elysia test",
+    "test:nitro": "yarn workspace @niledatabase/nitro test",
+    "test:nextjs": "yarn workspace @niledatabase/nextjs test",
+    "test:smoke": "node scripts/smoke-test-packages.mjs",
+    "test:smoke:published": "node scripts/smoke-test-packages.mjs --mode=registry"
   },
   "resolutions": {
-    "@types/mime": "3.0.4",
-    "@nestjs/common": "^10.4.16"
+    "tar": "^8.1.0",
+    "npm-packlist": "^11.3.2",
+    "@npmcli/arborist/minimatch": "^11.0.10",
+    "@joshwooding/vite-plugin-react-docgen-typescript/glob": "^14.0.7"
   },
   "devDependencies": {
-    "@commitlint/cli": "17.8.1",
-    "@commitlint/config-conventional": "17.8.1",
-    "@types/mime": "^4.0.0",
-    "@typescript-eslint/eslint-plugin": "^5.62.0",
-    "@typescript-eslint/parser": "^5.62.0",
-    "eslint": "^8.54.0",
-    "eslint-config-next": "^13.5.6",
-    "eslint-config-prettier": "^8.10.0",
-    "eslint-plugin-import": "^2.29.0",
-    "eslint-plugin-prettier": "^4.2.1",
-    "eslint-plugin-react": "^7.37.0",
-    "eslint-plugin-react-hooks": "^4.6.0",
-    "eslint-plugin-storybook": "^0.6.15",
-    "husky": "8.0.3",
-    "lerna": "^6.6.2",
-    "lint-staged": "^13.3.0",
-    "prettier": "^2.8.8",
-    "prettier-eslint": "^15.0.1",
-    "tslint-config-prettier": "^1.18.0",
-    "typescript": "^5.5.0"
+    "@commitlint/cli": "^20.5.3",
+    "@commitlint/config-conventional": "^20.5.3",
+    "@eslint/js": "^9.39.5",
+    "eslint": "^9.39.5",
+    "eslint-config-prettier": "^10.1.9",
+    "eslint-plugin-import": "^2.32.0",
+    "eslint-plugin-prettier": "^5.5.7",
+    "eslint-plugin-react": "^7.37.5",
+    "eslint-plugin-react-hooks": "^5.2.0",
+    "eslint-plugin-storybook": "^10.6.9",
+    "globals": "^17.15.0",
+    "husky": "^9.1.7",
+    "lerna": "^10.1.3",
+    "lint-staged": "^16.4.0",
+    "prettier": "^3.10.2",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.74.0"
   },
   "lint-staged": {
-    "packages/**/**/*.{mjs,js,ts,jsx,tsx}": "prettier --write"
+    "{packages,apps,scripts}/**/*.{mjs,js,ts,jsx,tsx}": "prettier --write"
   },
   "packageManager": "yarn@4.9.2"
 }

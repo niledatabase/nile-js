@@ -68,12 +68,6 @@ export async function fetchMe(
  *     summary: soft deletes a user
  *     description: marks the current user for deletion. Can only be done by the current user for the current user
  *     operationId: removeSelf
- *     parameters:
- *       - name: userid
- *         in: path
- *         required: true
- *         schema:
- *           type: string
  *     responses:
  *       "200":
  *         description: success if the user was deleted
@@ -106,7 +100,7 @@ export async function DELETE(
  *     operationId: updateSelf
  *     responses:
  *       "200":
- *         description: success if the user was deleted
+ *         description: success if the user was updated
  *         content: {}
  *       "404":
  *         description: Not found

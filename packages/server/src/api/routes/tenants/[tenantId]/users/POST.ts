@@ -1,6 +1,6 @@
 import auth from '../../../../utils/auth';
 import fetch from '../../../../utils/request';
-import { apiRoutes } from '../../../../utils/routes';
+import { apiRoutes, isUUID } from '../../../../utils/routes';
 import { Config } from '../../../../../utils/Config';
 
 /**
@@ -53,8 +53,15 @@ export async function POST(
     return new Response(null, { status: 401 });
   }
   const yurl = new URL(init.request.url);
-  const [, tenantId] = yurl.pathname.split('/').reverse();
-  init.body = JSON.stringify({ email: session.email });
+  const [, tenantId] = yurl.pathname.replace(/\/+$/, '').split('/').reverse();
+  if (!isUUID(tenantId)) {
+    return new Response('Invalid tenantId', { status: 400 });
+  }
+  const hasIncomingBody = init.body != null || init.request.body != null;
+  if (!hasIncomingBody) {
+    const sessionEmail = session.email ?? session.user?.email;
+    init.body = JSON.stringify({ email: sessionEmail });
+  }
   init.method = 'POST';
   const url = apiRoutes(config.apiUrl).TENANT_USERS(tenantId);
 

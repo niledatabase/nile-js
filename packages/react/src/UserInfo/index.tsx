@@ -1,9 +1,9 @@
 'use client';
 import { BadgeCheck, CalendarCheck, CircleUserRound, Mail } from 'lucide-react';
 import React, { useMemo } from 'react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 import { cn } from '../../lib/utils';
+import { QueryClientBoundary } from '../../lib/queryClient';
 
 import { HookProps, useMe } from './hooks';
 
@@ -13,14 +13,26 @@ type Props = HookProps & {
   profilePicturePlaceholder?: React.ReactElement;
   className?: string;
 };
-const queryClient = new QueryClient();
+
 export default function UserInfo(props: Props) {
   return (
-    <QueryClientProvider client={queryClient ?? props.client}>
+    <QueryClientBoundary client={props.client}>
       <UserInfoC {...props} />
-    </QueryClientProvider>
+    </QueryClientBoundary>
   );
 }
+function formatCreatedUtc(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return value;
+  }
+  return new Intl.DateTimeFormat('en-US', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+    timeZone: 'UTC',
+  }).format(date);
+}
+
 function UserInfoC(props: Props) {
   const user = useMe(props);
   const picture = React.useMemo(() => {
@@ -28,7 +40,7 @@ function UserInfoC(props: Props) {
       return (
         <img
           src={user.picture}
-          alt={`${user.name} profile picture`}
+          alt={`${user.name ?? user.email} profile picture`}
           referrerPolicy="no-referrer"
         />
       );
@@ -51,8 +63,7 @@ function UserInfoC(props: Props) {
         />
       </div>
     );
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user == null]);
+  }, [user, props.profilePicturePlaceholder]);
 
   const name = useMemo(() => {
     if (user?.name) {
@@ -101,7 +112,7 @@ function UserInfoC(props: Props) {
             <CalendarCheck size={14} />
             Created:
           </div>
-          {new Date(user.created).toLocaleString()}
+          {formatCreatedUtc(user.created)}
         </div>
       ) : null}
     </div>

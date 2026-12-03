@@ -29,24 +29,40 @@ const SignOutButton = ({
   fetchUrl,
   basePath,
   auth,
+  init,
+  loading: _loading,
+  type = 'button',
   asChild = false,
+  onClick,
+  children,
   ...props
 }: Props) => {
+  void _loading;
   const Comp = asChild ? Slot : 'button';
   return (
     <Comp
+      {...props}
+      {...(asChild ? {} : { type })}
       data-slot="signout-button"
       className={buttonVariants({ variant, size, className })}
-      onClick={() => {
-        signOut({ callbackUrl, redirect, baseUrl, auth, fetchUrl, basePath });
+      onClick={(e: React.MouseEvent<HTMLButtonElement>) => {
+        signOut({
+          callbackUrl,
+          redirect,
+          baseUrl,
+          auth,
+          fetchUrl,
+          basePath,
+          init,
+        });
+        onClick?.(e);
       }}
-      {...props}
     >
-      {props.children ? (
-        props.children
+      {children ? (
+        children
       ) : (
         <div className="flex flex-row gap-2 items-center">
-          <LogOut />
+          <LogOut aria-hidden="true" />
           {buttonText}
         </div>
       )}

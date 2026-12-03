@@ -1,6 +1,5 @@
 import { fetchMe } from '../api/routes/me';
 import { Config } from '../utils/Config';
-import { updateHeaders } from '../utils/Event';
 import { fetchVerifyEmail } from '../api/routes/auth/verify-email';
 import getCsrf from '../auth/obtainCsrf';
 import { Loggable } from '../utils/Logger';
@@ -75,7 +74,7 @@ export default class Users {
         ctx.set({ userId });
       }
       const res = await fetchMe(this.#config, 'DELETE');
-      updateHeaders(new Headers());
+      ctx.set({ headers: null });
       return res;
     });
   }
@@ -135,12 +134,20 @@ export default class Users {
     rawResponse = false
   ): Promise<T> {
     return withNileContext(this.#config, async () => {
+      const isRaw = rawResponse || options === true;
       const bypassEmail =
-        typeof options === 'object' && options?.bypassEmail === true;
-      const callbackUrl = fQUrl(
-        defaultCallbackUrl().callbackUrl,
-        typeof options === 'object' ? String(options.callbackUrl) : '/'
-      );
+        options !== null &&
+        typeof options === 'object' &&
+        options.bypassEmail === true;
+
+      const requestedPath =
+        options !== null &&
+        typeof options === 'object' &&
+        typeof options.callbackUrl === 'string'
+          ? options.callbackUrl
+          : '/';
+
+      const fallbackOrigin = this.#config.origin ?? this.#config.serverOrigin;
 
       let res;
 
@@ -149,7 +156,12 @@ export default class Users {
         if (me instanceof Response) {
           return me as T;
         }
-        res = await verifyEmailAddress(this.#config, me, String(callbackUrl));
+        const callbackUrl = fQUrl(
+          defaultCallbackUrl().callbackUrl,
+          requestedPath,
+          fallbackOrigin
+        );
+        res = await verifyEmailAddress(this.#config, me, callbackUrl);
         return res as T;
       } catch (e) {
         if (!bypassEmail) {
@@ -168,7 +180,7 @@ export default class Users {
         this.#logger?.info(
           'bypassing email requirements for email verification'
         );
-        res = this.updateSelf({ emailVerified: true }, rawResponse);
+        res = await this.updateSelf({ emailVerified: true }, isRaw);
       }
 
       return res as T;
@@ -217,12 +229,19 @@ async function verifyEmailAddress(
  * @returns An object with the parsed `callbackUrl` or `null`.
  */
 export function defaultCallbackUrl() {
-  let cb = null;
+  let cb: string | null = null;
   const { headers } = ctx.get();
   const fallbackCb = parseCallback(headers);
   if (fallbackCb) {
-    const [, value] = fallbackCb.split('=');
-    cb = decodeURIComponent(value);
+    const eqIdx = fallbackCb.indexOf('=');
+    const value = eqIdx >= 0 ? fallbackCb.slice(eqIdx + 1) : '';
+    if (value) {
+      try {
+        cb = decodeURIComponent(value);
+      } catch {
+        cb = value;
+      }
+    }
   }
   return { callbackUrl: cb };
 }

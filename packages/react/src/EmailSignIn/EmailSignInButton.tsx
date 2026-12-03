@@ -48,14 +48,22 @@ const EmailSignInButton = ({
   fetchUrl,
   baseUrl,
   auth,
+  init,
+  loading: _loading,
+  type = 'button',
+  onClick,
+  children,
   ...props
 }: AllProps) => {
+  void _loading;
   const Comp = asChild ? Slot : 'button';
   return (
     <Comp
+      {...props}
+      {...(asChild ? {} : { type })}
       className={cn(buttonVariants({ variant, size, className }))}
       data-slot="email-signin-button"
-      onClick={async () => {
+      onClick={async (e: React.MouseEvent<HTMLButtonElement, MouseEvent>) => {
         const res = await signIn('email', {
           email,
           callbackUrl,
@@ -63,21 +71,23 @@ const EmailSignInButton = ({
           fetchUrl,
           baseUrl,
           auth,
+          init,
         });
 
-        if (res && 'error' in res) {
-          onFailure && onFailure(res as EmailError);
+        onClick?.(e, res as unknown as EmailError & never);
+
+        if ((redirect === false && !res) || (res && (!res.ok || res.error))) {
+          onFailure?.(res as EmailError);
         } else {
-          onSent && onSent();
+          onSent?.();
         }
       }}
-      {...props}
     >
-      {props.children ? (
-        props.children
+      {children ? (
+        children
       ) : (
         <div className="flex flex-row gap-2 items-center">
-          <Mail />
+          <Mail aria-hidden="true" />
           {buttonText}
         </div>
       )}

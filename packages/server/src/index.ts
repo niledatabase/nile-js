@@ -4,6 +4,7 @@ export * from './tenants/types';
 export { JWT, ActiveSession, Providers } from './api/utils/auth';
 
 export { create as Nile, Server } from './Server';
+export { ctx } from './api/utils/request-context';
 export {
   parseCSRF,
   parseCallback,

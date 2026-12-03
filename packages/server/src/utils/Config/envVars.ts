@@ -33,8 +33,16 @@ export const getSecureCookies = (cfg: EnvConfig) => {
   if (config?.secureCookies != null) {
     return config?.secureCookies;
   }
-  if (stringCheck(process.env.NILEDB_SECURECOOKIES)) {
-    return Boolean(process.env.NILEDB_SECURECOOKIES);
+  const envSecure = stringCheck(process.env.NILEDB_SECURECOOKIES);
+  if (envSecure !== undefined) {
+    const normalized = envSecure.trim().toLowerCase();
+    if (normalized === 'false' || normalized === '0') {
+      return false;
+    }
+    if (normalized === 'true' || normalized === '1') {
+      return true;
+    }
+    return Boolean(envSecure);
   }
   return undefined;
 };
@@ -59,9 +67,9 @@ export const getUsername = (cfg: EnvConfig) => {
     try {
       const url = new URL(pg);
       if (url.username) {
-        return url.username;
+        return decodeURIComponent(url.username);
       }
-    } catch (e) {
+    } catch {
       //ok to fail
     }
   }
@@ -75,7 +83,7 @@ export const getPassword = (cfg: EnvConfig) => {
   const logger = config.logger;
   const log = logProtector(logger);
   if (stringCheck(config?.password)) {
-    log && log('[config]').info('***');
+    log?.('[config]').info('***');
     return String(config?.password);
   }
 
@@ -90,9 +98,9 @@ export const getPassword = (cfg: EnvConfig) => {
     try {
       const url = new URL(pg);
       if (url.password) {
-        return url.password;
+        return decodeURIComponent(url.password);
       }
-    } catch (e) {
+    } catch {
       // ok to fail
     }
   }
@@ -114,16 +122,20 @@ export const getDatabaseName = (cfg: EnvConfig) => {
     return name;
   }
 
-  if (process.env.NILEDB_POSTGRES_URL) {
+  const pg = stringCheck(process.env.NILEDB_POSTGRES_URL);
+  if (pg) {
     try {
-      const pgUrl = new URL(process.env.NILEDB_POSTGRES_URL);
-      return pgUrl.pathname.substring(1);
-    } catch (e) {
+      const pgUrl = new URL(pg);
+      const dbName = decodeURIComponent(pgUrl.pathname.replace(/^\/+/, ''));
+      if (dbName) {
+        return dbName;
+      }
+    } catch {
       // ok to fail
     }
   }
   throw new Error(
-    'A database name is required. Set NILEDB_PASSWORD as an environment variable.'
+    'A database name is required. Set NILEDB_NAME as an environment variable.'
   );
 };
 
@@ -164,7 +176,7 @@ export function getDbHost(cfg: EnvConfig) {
       const pgUrl = new URL(pg);
       info(`[NILEDB_POSTGRES_URL] ${pgUrl.hostname}`);
       return pgUrl.hostname;
-    } catch (e) {
+    } catch {
       // ok to fail
     }
   }
@@ -194,7 +206,7 @@ export function getDbPort(cfg: EnvConfig): number {
       if (pgUrl.port) {
         return Number(pgUrl.port);
       }
-    } catch (e) {
+    } catch {
       // ok to fail
     }
   }

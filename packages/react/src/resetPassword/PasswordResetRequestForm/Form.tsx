@@ -1,36 +1,44 @@
 'use client';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import React from 'react';
 
 import { Button } from '../../../components/ui/button';
 import { Email, Form } from '../../../components/ui/form';
-import { useResetPassword } from '../hooks';
+import { QueryClientBoundary } from '../../../lib/queryClient';
+import { useResetPasswordMutation } from '../hooks';
 import { Props } from '../types';
 
-const queryClient = new QueryClient();
 export default function ResetPasswordForm(props: Props) {
   return (
-    <QueryClientProvider client={props.client ?? queryClient}>
+    <QueryClientBoundary client={props.client}>
       <ResetForm {...props} />
-    </QueryClientProvider>
+    </QueryClientBoundary>
   );
 }
 
 function ResetForm(props: Props) {
-  const { defaultValues, ...params } = props;
+  const { defaultValues, buttonText = 'Reset password', ...params } = props;
   const form = useForm({ defaultValues: { email: '', ...defaultValues } });
-  const resetPassword = useResetPassword({ ...params, redirect: true });
+  const mutation = useResetPasswordMutation({ ...params, redirect: true });
   return (
     <Form {...form}>
       <form
         className="py-2"
         onSubmit={form.handleSubmit(({ email }) => {
-          resetPassword({ email });
+          mutation.mutate({ email });
         })}
       >
         <Email />
-        <Button type="submit">Reset password</Button>
+        {!props.onError && mutation.error ? (
+          <p role="alert" className="text-sm font-medium text-destructive">
+            {mutation.error instanceof Error
+              ? mutation.error.message
+              : 'Password reset request failed'}
+          </p>
+        ) : null}
+        <Button type="submit" loading={mutation.isPending}>
+          {buttonText}
+        </Button>
       </form>
     </Form>
   );

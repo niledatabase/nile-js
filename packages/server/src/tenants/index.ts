@@ -64,7 +64,11 @@ export default class Tenants {
           'POST',
           JSON.stringify({ name: req })
         );
-      } else if (typeof req === 'object' && ('name' in req || 'id' in req)) {
+      } else if (
+        req != null &&
+        typeof req === 'object' &&
+        ('name' in req || 'id' in req)
+      ) {
         res = await fetchTenants(this.#config, 'POST', JSON.stringify(req));
       }
       if (rawResponse) {
@@ -101,7 +105,7 @@ export default class Tenants {
       if (typeof req === 'string') {
         ctx.set({ tenantId: req });
       }
-      if (typeof req === 'object' && 'id' in req) {
+      if (req != null && typeof req === 'object' && 'id' in req) {
         ctx.set({ tenantId: req.id });
       }
       const res = await fetchTenant(this.#config, 'DELETE');
@@ -129,7 +133,7 @@ export default class Tenants {
     return withNileContext(this.#config, async () => {
       if (typeof req === 'string') {
         ctx.set({ tenantId: req });
-      } else if (typeof req === 'object' && 'id' in req) {
+      } else if (req != null && typeof req === 'object' && 'id' in req) {
         ctx.set({ tenantId: req.id });
       }
       const res = await fetchTenant(this.#config, 'GET');
@@ -162,7 +166,11 @@ export default class Tenants {
   ): Promise<T> {
     return withNileContext(this.#config, async () => {
       let res;
-      if (typeof req === 'object' && ('name' in req || 'id' in req)) {
+      if (
+        req != null &&
+        typeof req === 'object' &&
+        ('name' in req || 'id' in req)
+      ) {
         const { id, ...remaining } = req;
         if (id) {
           ctx.set({ tenantId: id });
@@ -216,9 +224,12 @@ export default class Tenants {
   ): Promise<T> {
     return withNileContext(this.#config, async () => {
       const me = await fetchMe(this.#config);
+      if (me && 'ok' in me && !me.ok) {
+        return me as T;
+      }
       try {
         const json = await me.json();
-        if ('id' in json) {
+        if (json && typeof json === 'object' && 'id' in json) {
           ctx.set({ userId: json.id });
         }
       } catch {
@@ -344,41 +355,61 @@ export default class Tenants {
     return withNileContext(
       this.#config,
       async () => {
-        // need to get rid of the headers every where in favor of the context
-        const { csrfToken } = await obtainCsrf<{ csrfToken: string }>(
+        const csrfRes = await obtainCsrf<Response | { csrfToken?: string }>(
           this.#config
         );
-        const defaults = defaultCallbackUrl(this.#config);
-        let identifier: string = req as string;
-        let callbackUrl: string = defaults.callbackUrl as string;
-        let redirectUrl: string = defaults.redirectUrl as string;
+        const csrfToken =
+          csrfRes && typeof csrfRes === 'object' && 'csrfToken' in csrfRes
+            ? csrfRes.csrfToken
+            : undefined;
+        if (!csrfToken) {
+          throw new Error('Unable to obtain CSRF token. Invite failed.');
+        }
 
-        if (typeof req === 'object') {
+        const defaults = defaultCallbackUrl(this.#config);
+        const fallbackOrigin = this.#config.origin ?? this.#config.serverOrigin;
+        let identifier = typeof req === 'string' ? req : '';
+        let callbackUrl = defaults.callbackUrl;
+        let redirectUrl = defaults.redirectUrl;
+
+        if (req != null && typeof req === 'object') {
           if ('email' in req) {
             identifier = req.email;
           }
 
-          const { callbackUrl: cbUrl } = defaultCallbackUrl(this.#config);
           if ('callbackUrl' in req) {
-            callbackUrl = fQUrl(cbUrl, req.callbackUrl ?? '/');
+            callbackUrl = fQUrl(
+              defaults.callbackUrl,
+              req.callbackUrl ?? '/',
+              fallbackOrigin
+            );
           }
           if ('redirectUrl' in req) {
-            redirectUrl = fQUrl(cbUrl, req.redirectUrl ?? '/');
+            redirectUrl = fQUrl(
+              defaults.callbackUrl,
+              req.redirectUrl ?? '/',
+              fallbackOrigin
+            );
           }
         }
 
         const { headers } = ctx.get();
         headers?.set('Content-Type', 'application/x-www-form-urlencoded');
         ctx.set({ headers });
+        const formParams = new URLSearchParams({
+          identifier,
+          csrfToken,
+        });
+        if (callbackUrl) {
+          formParams.set('callbackUrl', callbackUrl);
+        }
+        if (redirectUrl) {
+          formParams.set('redirectUrl', redirectUrl);
+        }
         const res = await fetchInvite(
           this.#config,
           'POST',
-          new URLSearchParams({
-            identifier,
-            csrfToken,
-            callbackUrl,
-            redirectUrl,
-          }).toString()
+          formParams.toString()
         );
         return responseHandler(res, rawResponse);
       },
@@ -402,7 +433,8 @@ export default class Tenants {
       }
       const { identifier, token } = req;
       const { callbackUrl: cbUrl } = defaultCallbackUrl(this.#config);
-      const callbackUrl = fQUrl(cbUrl, req?.callbackUrl ?? '/');
+      const fallbackOrigin = this.#config.origin ?? this.#config.serverOrigin;
+      const callbackUrl = fQUrl(cbUrl, req?.callbackUrl ?? '/', fallbackOrigin);
 
       const res = await fetchInvite(
         this.#config,
@@ -425,9 +457,9 @@ export default class Tenants {
   async deleteInvite<T = Response>(req: string | { id: string }): Promise<T> {
     return withNileContext(this.#config, async () => {
       let id = '';
-      if (typeof req === 'object') {
+      if (req != null && typeof req === 'object') {
         id = req.id;
-      } else {
+      } else if (typeof req === 'string') {
         id = req;
       }
 
@@ -441,12 +473,14 @@ export default class Tenants {
   }
 
   #handleContext(req: JoinTenantRequest | boolean | undefined) {
-    if (typeof req === 'object') {
+    if (req != null && typeof req === 'object') {
       if ('tenantId' in req) {
         ctx.set({ tenantId: req.tenantId });
       }
       if ('userId' in req) {
         ctx.set({ userId: req.userId });
+      } else if ('id' in req) {
+        ctx.set({ userId: req.id });
       }
     }
   }
@@ -476,17 +510,26 @@ async function responseHandler(res: Response, rawResponse?: boolean) {
  * @returns Parsed callback and redirect URLs.
  */
 export function defaultCallbackUrl(config: Config) {
-  let cb = null;
-  let redirect = null;
+  let cb: string | null = null;
+  let redirect: string | null = null;
   const { headers, tenantId } = ctx.get();
   const fallbackCb = parseCallback(headers);
   if (fallbackCb) {
-    const [, value] = fallbackCb.split('=');
-    cb = decodeURIComponent(value);
+    const eqIdx = fallbackCb.indexOf('=');
+    const value = eqIdx >= 0 ? fallbackCb.slice(eqIdx + 1) : '';
     if (value) {
-      redirect = `${new URL(cb).origin}${
-        config.routePrefix
-      }${DefaultNileAuthRoutes.INVITE.replace('{tenantId}', String(tenantId))}`;
+      try {
+        cb = decodeURIComponent(value);
+        redirect = `${new URL(cb).origin}${
+          config.routePrefix
+        }${DefaultNileAuthRoutes.INVITE.replace(
+          '{tenantId}',
+          String(tenantId)
+        )}`;
+      } catch {
+        cb = null;
+        redirect = null;
+      }
     }
   }
   return { callbackUrl: cb, redirectUrl: redirect };

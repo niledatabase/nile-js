@@ -49,6 +49,12 @@ export class Config {
   extensions?: Extension[];
   logger: LogReturn;
   context: PartialContext;
+  /** @internal True for lightweight per-request scoped Server handles */
+  isScoped?: boolean;
+  /** @internal True once a scoped handle has already hydrated extensions */
+  skipDefaultExtensions?: boolean;
+  /** @internal ALS store associated with a callback-scoped handle */
+  boundStore?: PartialContext;
 
   /**
    * The nile-auth url
@@ -85,7 +91,7 @@ export class Config {
     this.routePrefix = config?.routePrefix ?? '/api';
     this.debug = config?.debug;
     this.origin = config?.origin;
-    this.extensions = config?.extensions;
+    this.extensions = config?.extensions ? [...config.extensions] : undefined;
     this.skipHostHeader = config?.skipHostHeader;
     this.extensionCtx = config?.extensionCtx as ExtensionCtx;
     this.serverOrigin = config?.origin ?? 'http://localhost:3000';
@@ -135,7 +141,10 @@ export class Config {
     this.paths = {
       get: [
         this.routes.ME,
+        this.routes.USERS,
         this.routes.TENANT_USERS,
+        this.routes.INVITES,
+        this.routes.INVITE,
         this.routes.TENANTS,
         this.routes.TENANT,
         this.routes.SESSION,
@@ -144,30 +153,47 @@ export class Config {
         this.routes.CSRF,
         this.routes.PASSWORD_RESET,
         this.routes.CALLBACK,
+        `${this.routes.CALLBACK}/{provider}`,
         this.routes.SIGNOUT,
         this.routes.VERIFY_REQUEST,
+        this.routes.VERIFY_EMAIL,
         this.routes.ERROR,
       ],
       post: [
         this.routes.TENANT_USERS,
+        this.routes.INVITE,
         this.routes.SIGNUP,
         this.routes.USERS,
         this.routes.TENANTS,
         this.routes.SESSION,
         `${this.routes.SIGNIN}/{provider}`,
+        this.routes.MULTI_FACTOR,
         this.routes.PASSWORD_RESET,
         this.routes.PROVIDERS,
         this.routes.CSRF,
         `${this.routes.CALLBACK}/{provider}`,
         this.routes.SIGNOUT,
+        this.routes.VERIFY_EMAIL,
+        this.routes.LOG,
       ],
       put: [
-        this.routes.TENANT_USERS,
-        this.routes.USERS,
+        this.routes.ME,
+        this.routes.INVITE,
+        this.routes.TENANT_USER,
+        `${this.routes.TENANT_USER}/link`,
+        this.routes.USER,
         this.routes.TENANT,
         this.routes.PASSWORD_RESET,
+        this.routes.MULTI_FACTOR,
       ],
-      delete: [this.routes.TENANT_USER, this.routes.TENANT],
+      delete: [
+        this.routes.ME,
+        `${this.routes.INVITE}/{inviteId}`,
+        this.routes.TENANT_USER,
+        `${this.routes.TENANT_USER}/link`,
+        this.routes.TENANT,
+        this.routes.MULTI_FACTOR,
+      ],
     };
   }
 }

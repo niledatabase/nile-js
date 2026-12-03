@@ -1,28 +1,32 @@
 {
   "name": "@niledatabase/nextjs",
-  "version": "5.3.2",
+  "version": "5.3.3-alpha.5",
   "license": "MIT",
   "main": "./dist/index.js",
   "module": "./dist/index.mjs",
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
-      "require": "./dist/index.js",
-      "import": "./dist/index.mjs"
+      "import": {
+        "types": "./dist/index.d.mts",
+        "default": "./dist/index.mjs"
+      },
+      "require": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      }
     }
   },
   "files": [
     "dist"
   ],
-  "prettier": {
-    "printWidth": 80,
-    "semi": true,
-    "singleQuote": true,
-    "trailingComma": "es5"
-  },
   "sideEffects": false,
+  "engines": {
+    "node": ">=20.0.0"
+  },
   "scripts": {
-    "build": "tsup src/index.ts"
+    "build": "tsup src/index.ts",
+    "test": "jest"
   },
   "author": "jrea",
   "repository": {
@@ -34,11 +38,16 @@
     "access": "public"
   },
   "peerDependencies": {
-    "@niledatabase/server": ">=5.2.0",
-    "next": "^15"
+    "@niledatabase/server": "^5.2.0",
+    "next": "^15.0.0 || ^16.0.0"
   },
   "devDependencies": {
-    "next": "^15.3.3",
-    "tsup": "^8.5.0"
+    "@niledatabase/server": "workspace:^",
+    "@types/jest": "^29.5.14",
+    "jest": "^29.7.0",
+    "next": "^16.5.0",
+    "ts-jest": "^29.3.4",
+    "tsup": "^9.0.0",
+    "typescript": "^5.9.3"
   }
 }

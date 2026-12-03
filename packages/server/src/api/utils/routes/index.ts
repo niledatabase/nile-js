@@ -1,8 +1,14 @@
 import { Routes } from '../../types';
 import { Config } from '../../../utils/Config';
+import { isUUID as isValidUUID } from '../../../utils/uuid';
 
-const NILEDB_API_URL = process.env.NILEDB_API_URL;
 export const DEFAULT_PREFIX = '/api';
+
+const PROVIDER_SLUG_REGEX = /^[a-z0-9_-]+$/i;
+
+export function isValidProviderSlug(value: string | null | undefined): boolean {
+  return typeof value === 'string' && PROVIDER_SLUG_REGEX.test(value);
+}
 
 export enum DefaultNileAuthRoutes {
   SIGNUP = '/signup',
@@ -44,6 +50,7 @@ export const appRoutes = (prefix = DEFAULT_PREFIX): Routes => ({
   VERIFY_EMAIL: `${prefix}${NileAuthRoutes.VERIFY_EMAIL}`,
   PASSWORD_RESET: `${prefix}${NileAuthRoutes.PASSWORD_RESET}`,
   ME: `${prefix}${DefaultNileAuthRoutes.ME}`,
+  USER: `${prefix}${DefaultNileAuthRoutes.USER}`,
   USERS: `${prefix}${DefaultNileAuthRoutes.USERS}`,
   USER_TENANTS: `${prefix}${DefaultNileAuthRoutes.USER_TENANTS}`,
   TENANTS: `${prefix}${DefaultNileAuthRoutes.TENANTS}`,
@@ -61,23 +68,31 @@ export const apiRoutes = (apiUrl: string) => ({
   ME: makeRestUrl(apiUrl, '/me'),
   USERS: (qp: { tenantId?: null | string; newTenantName?: null | string }) =>
     makeRestUrl(apiUrl, '/users', qp),
-  USER: (userId: string) => makeRestUrl(apiUrl, `/users/${userId}`),
+  USER: (userId: string) =>
+    makeRestUrl(apiUrl, `/users/${encodeURIComponent(userId)}`),
   TENANTS: makeRestUrl(apiUrl, '/tenants'),
-  TENANT: (tenantId: string) => makeRestUrl(apiUrl, `/tenants/${tenantId}`),
+  TENANT: (tenantId: string) =>
+    makeRestUrl(apiUrl, `/tenants/${encodeURIComponent(tenantId)}`),
   SIGNUP: makeRestUrl(apiUrl, '/signup'),
   TENANT_USERS: (tenantId: string) =>
-    makeRestUrl(apiUrl, `/tenants/${tenantId}/users`),
+    makeRestUrl(apiUrl, `/tenants/${encodeURIComponent(tenantId)}/users`),
   INVITES: (tenantId: string) =>
-    makeRestUrl(apiUrl, `/tenants/${tenantId}/invites`),
+    makeRestUrl(apiUrl, `/tenants/${encodeURIComponent(tenantId)}/invites`),
   INVITE: (tenantId: string) =>
-    makeRestUrl(apiUrl, `/tenants/${tenantId}/invite`),
+    makeRestUrl(apiUrl, `/tenants/${encodeURIComponent(tenantId)}/invite`),
   TENANT_USER: (tenantId: string, userId: string) =>
-    makeRestUrl(apiUrl, `/tenants/${tenantId}/users/${userId}`),
+    makeRestUrl(
+      apiUrl,
+      `/tenants/${encodeURIComponent(tenantId)}/users/${encodeURIComponent(
+        userId
+      )}`
+    ),
   USER_TENANTS: (userId: string) =>
-    makeRestUrl(apiUrl, `/users/${userId}/tenants`),
+    makeRestUrl(apiUrl, `/users/${encodeURIComponent(userId)}/tenants`),
 });
-type ApiRouteKeys = keyof typeof apiRoutes;
-export type ApiRoutePaths = (typeof apiRoutes)[ApiRouteKeys];
+type ApiRouteMap = ReturnType<typeof apiRoutes>;
+export type ApiRouteKeys = keyof ApiRouteMap;
+export type ApiRoutePaths = ApiRouteMap[ApiRouteKeys];
 
 // these map to nile-auth
 export const proxyRoutes = (config: string) => ({
@@ -93,8 +108,9 @@ export const proxyRoutes = (config: string) => ({
   VERIFY_EMAIL: makeRestUrl(config, NileAuthRoutes.VERIFY_EMAIL),
   MULTI_FACTOR: makeRestUrl(config, NileAuthRoutes.MULTI_FACTOR),
 });
-type ProxyKeys = keyof typeof proxyRoutes;
-export type ProxyPaths = (typeof proxyRoutes)[ProxyKeys];
+type ProxyRouteMap = ReturnType<typeof proxyRoutes>;
+export type ProxyKeys = keyof ProxyRouteMap;
+export type ProxyPaths = ProxyRouteMap[ProxyKeys];
 
 function filterNullUndefined(
   obj?: Record<string, string | null>
@@ -114,7 +130,7 @@ export function makeRestUrl(
   path: string,
   qp?: Record<string, string | null>
 ) {
-  const url = apiUrl || NILEDB_API_URL;
+  const url = apiUrl || process.env.NILEDB_API_URL;
   if (!url) {
     throw new Error(
       'An API url is required. Set it via NILEDB_API_URL. Was auto configuration run?'
@@ -124,26 +140,59 @@ export function makeRestUrl(
     filterNullUndefined(qp) as Record<string, string>
   );
   const strParams = params.toString();
-  return `${[url, path.substring(1, path.length)].join('/')}${
-    strParams ? `?${strParams}` : ''
-  }`;
+  const base = url.replace(/\/+$/, '');
+  const cleanPath = path.replace(/^\/+/, '');
+  return `${base}/${cleanPath}${strParams ? `?${strParams}` : ''}`;
 }
 
-export function urlMatches(requestUrl: string, route: string) {
+function normalizePathname(pathname: string): string {
+  const trimmed = pathname.replace(/\/+$/, '');
+  return trimmed === '' ? '/' : trimmed;
+}
+
+export function urlMatches(requestUrl: string, route: string): boolean {
   const url = new URL(requestUrl);
-  return url.pathname.startsWith(route);
+  const path = normalizePathname(url.pathname);
+  const target = normalizePathname(route);
+  if (target === '/') {
+    return path === '/';
+  }
+  return path === target || path.startsWith(`${target}/`);
+}
+
+export function matchRoutePattern(
+  requestUrl: string,
+  pattern: string
+): boolean {
+  const url = new URL(requestUrl);
+  const pathSegments = normalizePathname(url.pathname)
+    .split('/')
+    .filter(Boolean);
+  const patternSegments = normalizePathname(pattern).split('/').filter(Boolean);
+
+  if (pathSegments.length !== patternSegments.length) {
+    return false;
+  }
+
+  for (let i = 0; i < patternSegments.length; i++) {
+    const expected = patternSegments[i];
+    const actual = pathSegments[i];
+    if (expected.startsWith('{') && expected.endsWith('}')) {
+      if (!actual) {
+        return false;
+      }
+      continue;
+    }
+    if (actual !== expected) {
+      return false;
+    }
+  }
+  return true;
 }
 export function prefixAppRoute(config: Config) {
   return `${config.serverOrigin}${config.routePrefix}`;
 }
 
-export function isUUID(value: string | null | undefined) {
-  if (!value) {
-    return false;
-  }
-  // is any UUID
-  const regex =
-    /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5|7][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
-
-  return regex.test(value);
+export function isUUID(value: string | null | undefined): value is string {
+  return isValidUUID(value);
 }

@@ -1,5 +1,10 @@
 import { Routes } from '../../types';
-import { NileAuthRoutes, proxyRoutes, urlMatches } from '../../utils/routes';
+import {
+  isValidProviderSlug,
+  NileAuthRoutes,
+  proxyRoutes,
+  urlMatches,
+} from '../../utils/routes';
 import fetch from '../../utils/request';
 import { Config } from '../../../utils/Config';
 import { ctx } from '../../utils/request-context';
@@ -13,10 +18,18 @@ export default async function route(request: Request, config: Config) {
   };
   if (request.method === 'POST') {
     init.body = request.body;
-    const [provider] = new URL(request.url).pathname.split('/').reverse();
-    url = `${proxyRoutes(config.apiUrl)[key]}${
-      provider !== 'signout' ? `/${provider}` : ''
-    }`;
+    const [provider] = new URL(request.url).pathname
+      .replace(/\/+$/, '')
+      .split('/')
+      .reverse();
+    if (provider && provider !== 'signout') {
+      if (!isValidProviderSlug(provider)) {
+        return new Response('Invalid provider', { status: 400 });
+      }
+      url = `${proxyRoutes(config.apiUrl)[key]}/${encodeURIComponent(
+        provider
+      )}`;
+    }
   }
 
   const res = await fetch(url, { ...init, request }, config);

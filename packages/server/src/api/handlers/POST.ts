@@ -1,5 +1,6 @@
 import { matchesLog } from '../../utils/Logger';
 import tenants, { matches as matchesTenants } from '../routes/tenants';
+import users, { matches as matchesUsers } from '../routes/users';
 import signup, { matches as matchesSignup } from '../routes/signup';
 import tenantUsers, {
   matches as matchesTenantUsers,
@@ -31,15 +32,29 @@ export default function POSTER(configRoutes: Routes, config: Config) {
     const req = params[0] instanceof Request ? params[0] : null;
     if (!req) {
       error('Proxy requests failed, a Request object was not passed.');
-      return;
+      return new Response('Invalid request', { status: 400 });
     }
-    // special case for logging client errors
+    // special case for logging client errors (debug-only, size-capped, sanitized)
     if (matchesLog(configRoutes, req)) {
+      if (!config.debug) {
+        return new Response(null, { status: 404 });
+      }
+      const MAX_LOG_BYTES = 4096;
+      const contentLength = Number(req.headers.get('content-length') ?? 0);
+      if (Number.isFinite(contentLength) && contentLength > MAX_LOG_BYTES) {
+        return new Response('Log payload too large', { status: 413 });
+      }
       try {
-        const json = await req.clone().json();
-        error(req.body && json);
+        const rawText = await readBoundedText(req, MAX_LOG_BYTES);
+        if (rawText === null) {
+          return new Response('Log payload too large', { status: 413 });
+        }
+        const sanitized = sanitizeLogString(rawText);
+        if (sanitized) {
+          error(sanitized);
+        }
       } catch {
-        error(await req.text());
+        // ignore unreadable/disturbed request bodies
       }
       return new Response(null, { status: 200 });
     }
@@ -62,6 +77,11 @@ export default function POSTER(configRoutes: Routes, config: Config) {
     if (matchesTenants(configRoutes, req)) {
       info('matches tenants');
       return tenants(req, config);
+    }
+
+    if (matchesUsers(configRoutes, req)) {
+      info('matches users');
+      return users(req, config);
     }
 
     if (authRoutes.matchSession(configRoutes, req)) {
@@ -108,4 +128,49 @@ export default function POSTER(configRoutes: Routes, config: Config) {
     warn(`No POST routes matched ${req.url}`);
     return new Response(null, { status: 404 });
   };
+}
+
+async function readBoundedText(
+  req: Request,
+  maxBytes: number
+): Promise<string | null> {
+  if (req.bodyUsed || !req.body) {
+    return '';
+  }
+  const reader = req.body.getReader();
+  const decoder = new TextDecoder();
+  let totalBytes = 0;
+  let text = '';
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) {
+        break;
+      }
+      if (value) {
+        totalBytes += value.byteLength;
+        if (totalBytes > maxBytes) {
+          await reader.cancel().catch(() => undefined);
+          return null;
+        }
+        text += decoder.decode(value, { stream: true });
+      }
+    }
+    text += decoder.decode();
+    return text;
+  } finally {
+    reader.releaseLock();
+  }
+}
+
+function sanitizeLogString(input: string): string {
+  // Strip ANSI CSI/OSC escape sequences and ASCII control characters (including CR/LF)
+  return (
+    input
+      // eslint-disable-next-line no-control-regex
+      .replace(/\x1b\[[0-9;]*[a-zA-Z]/g, '')
+      // eslint-disable-next-line no-control-regex
+      .replace(/[\r\n\x00-\x1f\x7f]/g, ' ')
+      .trim()
+  );
 }

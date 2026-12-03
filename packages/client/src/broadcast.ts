@@ -1,6 +1,6 @@
-/** Returns the number of seconds elapsed since January 1, 1970 00:00:00 UTC. */
+/** Returns the number of milliseconds elapsed since January 1, 1970 00:00:00 UTC. */
 export function now() {
-  return Math.floor(Date.now() / 1000);
+  return Date.now();
 }
 
 export interface BroadcastMessage {
@@ -8,6 +8,17 @@ export interface BroadcastMessage {
   data?: { trigger?: 'signout' | 'getSession' };
   clientId: string;
   timestamp: number;
+  nonce?: number;
+}
+
+function createClientId(): string {
+  if (
+    typeof crypto !== 'undefined' &&
+    typeof crypto.randomUUID === 'function'
+  ) {
+    return crypto.randomUUID();
+  }
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 }
 
 /**
@@ -16,13 +27,24 @@ export interface BroadcastMessage {
  *
  * https://caniuse.com/?search=broadcastchannel
  */
-export function BroadcastChannel(name = 'nextauth.message') {
+export function BroadcastChannel(name = 'nileauth.message') {
+  const clientId = createClientId();
+  let nonce = 0;
+
   return {
     /** Get notified by other tabs/windows. */
     receive(onReceive: (message: BroadcastMessage) => void) {
+      if (typeof window === 'undefined') {
+        return () => undefined;
+      }
       const handler = (event: StorageEvent) => {
         if (event.key !== name) return;
-        const message: BroadcastMessage = JSON.parse(event.newValue ?? '{}');
+        let message: BroadcastMessage;
+        try {
+          message = JSON.parse(event.newValue ?? '{}');
+        } catch {
+          return;
+        }
         if (message?.event !== 'session' || !message?.data) return;
 
         onReceive(message);
@@ -34,9 +56,15 @@ export function BroadcastChannel(name = 'nextauth.message') {
     post(message: Record<string, unknown>) {
       if (typeof window === 'undefined') return;
       try {
+        nonce += 1;
         localStorage.setItem(
           name,
-          JSON.stringify({ ...message, timestamp: now() })
+          JSON.stringify({
+            ...message,
+            clientId,
+            timestamp: now(),
+            nonce,
+          })
         );
       } catch {
         /**

@@ -27,7 +27,7 @@ export function ForgotPasswordForm({ action }: PasswordResetFormProps) {
     <form action={formAction} className="space-y-3">
       <div className="text-2xl mt-4">Forgot password</div>
       <div>
-        <label htmlFor="password">Email </label>
+        <label htmlFor="email">Email </label>
         <Input
           id="email"
           name="email"

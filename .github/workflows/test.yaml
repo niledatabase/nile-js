@@ -4,26 +4,29 @@ on:
   pull_request:
     types: [opened, synchronize, reopened]
     branches: "**"
+  push:
+    branches:
+      - main
+      - stable
+
+permissions:
+  contents: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  test:
+  lint:
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        lib: ["server", "react", "client", "express", "elysia"]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Enable Corepack
         run: corepack enable
 
-      - name: install Node.js
-        uses: actions/setup-node@v4
+      - name: Install Node.js
+        uses: actions/setup-node@v7
         with:
           node-version: lts/*
           cache: "yarn"
@@ -31,28 +34,127 @@ jobs:
       - name: Install deps
         run: yarn install --immutable
 
-      - name: build
+      - name: Lint
+        run: yarn lint
+
+  typecheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Enable Corepack
+        run: corepack enable
+
+      - name: Install Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: lts/*
+          cache: "yarn"
+
+      - name: Install deps
+        run: yarn install --immutable
+
+      - name: Build
         run: yarn build
 
-      - name: test
+      - name: Typecheck
+        run: yarn typecheck
+
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        lib: ["server", "react", "client", "express", "elysia", "nitro", "nextjs"]
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Enable Corepack
+        run: corepack enable
+
+      - name: Install Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: lts/*
+          cache: "yarn"
+
+      - name: Install deps
+        run: yarn install --immutable
+
+      - name: Build
+        run: yarn build
+
+      - name: Unit tests
+        run: yarn test:${{ matrix.lib }}
+
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Enable Corepack
+        run: corepack enable
+
+      - name: Install Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: lts/*
+          cache: "yarn"
+
+      - name: Install deps
+        run: yarn install --immutable
+
+      - name: Build
+        run: yarn build
+
+      - name: Package install & consumer smoke tests
+        run: yarn test:smoke
+
+  integration:
+    if: (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository) && github.actor != 'dependabot[bot]'
+    concurrency:
+      group: nile-live-db-integration
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Enable Corepack
+        run: corepack enable
+
+      - name: Install Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: lts/*
+          cache: "yarn"
+
+      - name: Install deps
+        run: yarn install --immutable
+
+      - name: Build
+        run: yarn build
+
+      - name: Server live DB integration tests
         env:
           NILEDB_USER: ${{ secrets.NILEDB_USER }}
           NILEDB_PASSWORD: ${{ secrets.NILEDB_PASSWORD }}
           NILEDB_POSTGRES_URL: ${{ secrets.NILEDB_POSTGRES_URL }}
           NILEDB_API_URL: ${{ secrets.NILEDB_API_URL }}
-        run: yarn test:${{ matrix.lib }}
+        run: yarn test:server:integration
 
   deploy:
-    needs: test
+    if: github.event_name == 'pull_request'
+    needs: [lint, typecheck, test, smoke]
     runs-on: ubuntu-latest
     # Auto-deploy for trusted users (OWNER, MEMBER, COLLABORATOR)
     # Others will use the 'preview' environment which can have required reviewers
     environment: ${{ contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.pull_request.author_association) && 'auto-preview' || 'preview' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Deploy Kitchen Sink to Vercel
-        uses: amondnet/vercel-action@v25
+        uses: amondnet/vercel-action@v42
         with:
           vercel-token: ${{ secrets.VERCEL_TOKEN }}
           vercel-org-id: ${{ secrets.VERCEL_ORG_ID }}
@@ -63,7 +165,7 @@ jobs:
           vercel-args: "-A vercel.kitchensink.json -b ENABLE_EXPERIMENTAL_COREPACK=1"
 
       - name: Deploy Storybook to Vercel
-        uses: amondnet/vercel-action@v25
+        uses: amondnet/vercel-action@v42
         with:
           vercel-token: ${{ secrets.VERCEL_TOKEN }}
           vercel-org-id: ${{ secrets.VERCEL_ORG_ID }}

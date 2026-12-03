@@ -1,43 +1,21 @@
 'use client';
 
 import React from 'react';
-import { Slot } from '@radix-ui/react-slot';
-import { signIn } from '@niledatabase/client';
 
-import { cn } from '../../lib/utils';
-import { buttonVariants, ButtonProps } from '../../components/ui/button';
+import { ButtonProps } from '../../components/ui/button';
+import { SSOButton } from '../SSOButton';
 import { SSOButtonProps } from '../types';
 
-const SlackSignInButton = ({
-  callbackUrl,
-  className,
-  buttonText = 'Continue with Slack',
-  variant,
-  size,
-  init,
-  onClick,
-  asChild = false,
-  ...props
-}: ButtonProps & SSOButtonProps) => {
-  const Comp = asChild ? Slot : 'button';
-  return (
-    <Comp
-      className={cn(
-        buttonVariants({ variant, size, className }),
-        'bg-[#4A154B] pl-[3px] hover:bg-opacity-85 gap-4 transition-colors shadow-md text-white'
-      )}
-      data-slot="slack-button"
-      onClick={async (e) => {
-        const res = await signIn('slack', { callbackUrl, init });
-        onClick && onClick(e, res);
-      }}
-      {...props}
-    >
-      <Icon />
-      {buttonText}
-    </Comp>
-  );
-};
+const SlackSignInButton = (props: ButtonProps & SSOButtonProps) => (
+  <SSOButton
+    provider="slack"
+    dataSlot="slack-button"
+    defaultButtonText="Continue with Slack"
+    providerClassName="bg-[#4A154B] pl-[3px] hover:bg-opacity-85 gap-4 transition-colors shadow-md text-white"
+    icon={<Icon />}
+    {...props}
+  />
+);
 
 SlackSignInButton.displayName = 'SlackSignInButton';
 export default SlackSignInButton;
@@ -45,6 +23,8 @@ export default SlackSignInButton;
 const Icon = () => {
   return (
     <svg
+      aria-hidden="true"
+      focusable="false"
       enableBackground="new 0 0 2447.6 2452.5"
       viewBox="0 0 2447.6 2452.5"
       className="w-5 h-5 ml-3"

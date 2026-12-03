@@ -1,4 +1,4 @@
-import { apiRoutes } from '../../../../../utils/routes';
+import { apiRoutes, isUUID } from '../../../../../utils/routes';
 import fetch from '../../../../../utils/request';
 import { Config } from '../../../../../../utils/Config';
 /**
@@ -38,8 +38,18 @@ export async function PUT(
   init: RequestInit & { request: Request }
 ) {
   const yurl = new URL(init.request.url);
+  const segments = yurl.pathname.replace(/\/+$/, '').split('/').filter(Boolean);
+  const hasLinkSuffix = segments[segments.length - 1] === 'link';
+  const userId = hasLinkSuffix
+    ? segments[segments.length - 2]
+    : segments[segments.length - 1];
+  const tenantId = hasLinkSuffix
+    ? segments[segments.length - 4]
+    : segments[segments.length - 3];
 
-  const [, userId, , tenantId] = yurl.pathname.split('/').reverse();
+  if (!isUUID(tenantId) || !isUUID(userId)) {
+    return new Response('Invalid tenantId or userId', { status: 400 });
+  }
 
   init.method = 'PUT';
   const url = `${apiRoutes(config.apiUrl).TENANT_USER(tenantId, userId)}/link`;

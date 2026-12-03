@@ -1,5 +1,5 @@
 'use client';
-import React from 'react';
+import React, { useMemo } from 'react';
 import { NileSession, NonErrorSession } from '@niledatabase/client';
 
 import {
@@ -29,10 +29,19 @@ export default function SignedIn({
 }: SessionProviderProps & {
   className?: string;
 }) {
-  if (startSession instanceof Response) {
+  const isRes =
+    typeof Response !== 'undefined' && startSession instanceof Response;
+  const session = useMemo(() => {
+    if (isRes) {
+      return null;
+    }
+    return convertSession(startSession);
+  }, [isRes, startSession]);
+
+  if (isRes) {
     return null;
   }
-  const session = convertSession(startSession);
+
   return (
     <SessionProvider {...props} session={session}>
       <SignedInChecker className={props.className}>{children}</SignedInChecker>

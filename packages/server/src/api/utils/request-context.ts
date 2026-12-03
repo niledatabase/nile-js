@@ -1,58 +1,79 @@
 import { AsyncLocalStorage } from 'async_hooks';
 
-import { Config } from '@niledatabase/server/utils/Config';
-
+import { Config } from '../../utils/Config';
 import Logger from '../../utils/Logger';
-import { CTX, Context, ExtensionState } from '../../types';
+import { CTX, Context, PartialContext } from '../../types';
 
 import { runExtensionContext } from './extensions';
 
-const { warn, silly } = Logger({ debug: true })('[REQUEST CONTEXT]');
 const storage = new AsyncLocalStorage<Context>();
+const hydratedStores = new WeakSet<Context>();
+const storeOwners = new WeakMap<Context, Config>();
 
-export const defaultContext: Context = {
+export const defaultContext: Context = Object.freeze({
   headers: new Headers(),
   tenantId: undefined,
   userId: undefined,
-};
+});
 
-let lastUsedContext: Context = defaultContext;
+export function getActiveContext(): Context | undefined {
+  return storage.getStore();
+}
+
+export function cloneContext(source?: Partial<PartialContext> | null): Context {
+  return {
+    headers:
+      source?.headers != null ? new Headers(source.headers) : new Headers(),
+    tenantId: source?.tenantId,
+    userId: source?.userId,
+  };
+}
 
 export const ctx: CTX = {
-  run(ctx, fn) {
+  run(inputCtx, fn) {
     const merged: Context = {
-      ...defaultContext,
-      ...ctx,
       headers:
-        ctx.headers instanceof Headers ? ctx.headers : new Headers(ctx.headers),
+        inputCtx.headers != null
+          ? new Headers(inputCtx.headers)
+          : new Headers(),
+      tenantId: inputCtx.tenantId,
+      userId: inputCtx.userId,
     };
-    lastUsedContext = merged;
+    if (hydratedStores.has(inputCtx as Context)) {
+      hydratedStores.add(merged);
+    }
+    const owner = storeOwners.get(inputCtx as Context);
+    if (owner) {
+      storeOwners.set(merged, owner);
+    }
     return storage.run(merged, fn);
   },
 
   get: () => {
-    const ctx = storage.getStore();
-    if (!ctx) {
-      return { ...defaultContext }; // return a throwaway object
+    const store = storage.getStore();
+    if (!store) {
+      return {
+        headers: new Headers(),
+        tenantId: undefined,
+        userId: undefined,
+      };
     }
-    silly(`[GET] ${serializeContext(ctx)}`);
-    return ctx;
+    return store;
   },
 
   /**
-   * This is a mirror of Server.getContext, but only for requests. We keep only the request
-   * information around, everything else is :above_my_pay_grade:
-   * @param partial A partial context to override
+   * Mutate the active AsyncLocalStorage request context.
+   * Must be called inside ctx.run().
    */
   set: (partial) => {
     const store = storage.getStore();
     if (!store) {
-      // ⚠️ There's no active context to mutate. You MUST be inside a .run()
+      const { warn } = Logger({ debug: false })('[REQUEST CONTEXT]');
       warn('ctx.set() called outside of ctx.run(). This will not persist.');
       return;
     }
 
-    // setting headers blows everything away. Surgically updating does not
+    // setting headers to null clears all headers; passing Headers merges surgically
     if (partial.headers === null) {
       store.headers = new Headers();
     } else if (partial.headers && store.headers instanceof Headers) {
@@ -72,94 +93,175 @@ export const ctx: CTX = {
 
     if ('tenantId' in partial) store.tenantId = partial.tenantId;
     if ('userId' in partial) store.userId = partial.userId;
-
-    silly(`[SET] ${serializeContext(store)}`);
-    lastUsedContext = { ...store };
   },
-  // for convenience only
-  getLastUsed: () => lastUsedContext,
+
+  // Deprecated alias kept for backwards compatibility; returns active ALS store only (never a cross-request global).
+  getLastUsed: () => ctx.get(),
 };
+
+export type WithNileContextOptions = {
+  overrides?: PartialContext;
+  skipExtensions?: boolean;
+  skipTenantUserExtensions?: boolean;
+  resetBase?: boolean;
+  name?: string;
+};
+
+/**
+ * Returns true when `config` belongs to a scoped handle whose bound context
+ * must take precedence over any enclosing AsyncLocalStorage store (for example,
+ * an imperative `await nile.withContext(...)` or `await nile.noContext()` handle
+ * used inside another active `withContext` callback or request middleware).
+ */
+export function shouldUseOwnScopedContext(
+  config: Config,
+  activeStore?: Context
+): boolean {
+  if (!config.isScoped) {
+    return false;
+  }
+  if (!activeStore) {
+    return true;
+  }
+  if (config.boundStore === activeStore) {
+    return false;
+  }
+  if (storeOwners.get(activeStore) === config) {
+    return false;
+  }
+  return true;
+}
+
+export async function resolveNileContext(
+  config: Config,
+  options: WithNileContextOptions = {}
+): Promise<Context> {
+  const active = storage.getStore();
+  const useOwnScoped = shouldUseOwnScopedContext(config, active);
+
+  let base: Context;
+  if (options.resetBase) {
+    base = {
+      headers: new Headers(),
+      tenantId: undefined,
+      userId: undefined,
+    };
+  } else if (useOwnScoped) {
+    base = cloneContext(config.context);
+  } else if (active) {
+    base = cloneContext(active);
+  } else {
+    base = cloneContext(config.context);
+  }
+
+  const alreadyHydratedActive =
+    !options.resetBase &&
+    !useOwnScoped &&
+    Boolean(active && hydratedStores.has(active));
+
+  const shouldRunExtensions =
+    !options.skipExtensions &&
+    !config.skipDefaultExtensions &&
+    !alreadyHydratedActive &&
+    Boolean(config.extensions?.length) &&
+    Boolean(config.extensionCtx);
+
+  if (shouldRunExtensions) {
+    let hydrated: Context | undefined;
+    await ctx.run(base, async () => {
+      await runExtensionContext(config, {
+        skipTenantUserExtensions: options.skipTenantUserExtensions,
+      });
+      hydrated = ctx.get();
+    });
+    if (hydrated) {
+      base = cloneContext(hydrated);
+    }
+  }
+
+  const { overrides } = options;
+  if (overrides) {
+    if (overrides.headers === null) {
+      base.headers = new Headers();
+    } else if (overrides.headers) {
+      const incoming =
+        overrides.headers instanceof Headers
+          ? overrides.headers
+          : new Headers(overrides.headers as HeadersInit);
+      incoming.forEach((value, key) => {
+        base.headers.set(key, value);
+      });
+    }
+
+    if ('tenantId' in overrides) {
+      base.tenantId = overrides.tenantId;
+    }
+    if ('userId' in overrides) {
+      base.userId = overrides.userId;
+    }
+  }
+
+  return base;
+}
 
 export async function withNileContext<T>(
   config: Config,
   fn: () => Promise<T>,
-  name = 'unknown'
+  nameOrOptions: string | WithNileContextOptions = 'unknown'
 ): Promise<T> {
-  const initialContext = config.context;
-  const existing = ctx.get();
-  const { overrides: extensionOverrides, ran: extensionRan } =
-    await resolveExtensionOverrides(config, existing);
+  const options: WithNileContextOptions =
+    typeof nameOrOptions === 'string' ? { name: nameOrOptions } : nameOrOptions;
 
-  let mergedHeaders = new Headers(existing.headers);
-  let tenantId = existing.tenantId;
-  let userId = existing.userId;
+  const activeStore = storage.getStore();
+  const useOwnScoped = shouldUseOwnScopedContext(config, activeStore);
 
-  if (initialContext instanceof Request) {
-    initialContext.headers.forEach((value, key) => {
-      mergedHeaders.set(key, value);
-    });
-  } else {
-    if (initialContext.headers === null) {
-      mergedHeaders = new Headers();
-    } else if (initialContext.headers) {
-      const incoming =
-        initialContext.headers instanceof Headers
-          ? initialContext.headers
-          : new Headers(initialContext.headers as HeadersInit);
-      incoming.forEach((value, key) => {
-        mergedHeaders.set(key, value);
-      });
+  // If we're already inside an active ALS context that belongs to this handle/root
+  // and no explicit overrides/reset were given, hydrate extensions once on the active
+  // store and execute directly so intra-request ctx.set() mutations stay visible.
+  if (
+    activeStore &&
+    !useOwnScoped &&
+    !options.overrides &&
+    !options.resetBase &&
+    !options.skipExtensions &&
+    !options.skipTenantUserExtensions
+  ) {
+    if (!hydratedStores.has(activeStore)) {
+      if (
+        !config.skipDefaultExtensions &&
+        config.extensions?.length &&
+        config.extensionCtx
+      ) {
+        await runExtensionContext(config);
+      }
+      hydratedStores.add(activeStore);
     }
-
-    if ('tenantId' in initialContext) {
-      tenantId = initialContext.tenantId;
-    }
-    if ('userId' in initialContext) {
-      userId = initialContext.userId;
-    }
-  }
-
-  if (extensionOverrides?.headers) {
-    for (const key of extensionOverrides.headers.removed) {
-      mergedHeaders.delete(key);
-    }
-    for (const [key, value] of extensionOverrides.headers.set) {
-      mergedHeaders.set(key, value);
-    }
-  }
-
-  if (extensionOverrides?.tenantId) {
-    tenantId = extensionOverrides.tenantId.value;
-  }
-
-  if (extensionOverrides?.userId) {
-    userId = extensionOverrides.userId.value;
-  }
-
-  const context = {
-    headers: mergedHeaders,
-    tenantId,
-    userId,
-  };
-
-  silly(`${name} [INITIAL] ${serializeContext(context)}`);
-  return ctx.run(context, async () => {
-    await runExtensionContext(config, { skipWithContext: extensionRan });
     return fn();
-  });
-}
+  }
 
-function serializeContext(context: Context): string {
-  const headers: Record<string, string> = {};
-  const rawHeaders = new Headers(context.headers);
-  rawHeaders.forEach((value, key) => {
-    headers[key] = value;
-  });
+  const resolved = await resolveNileContext(config, options);
+  hydratedStores.add(resolved);
+  if (config.isScoped) {
+    storeOwners.set(resolved, config);
+  }
 
-  return JSON.stringify({
-    headers,
-    tenantId: context.tenantId,
-    userId: context.userId,
+  // For imperative calls on a per-request scoped Server handle, keep explicit
+  // auth/header updates scoped to that handle only — never mutating the root singleton
+  // or an unrelated outer ALS store.
+  const shouldSyncToScopedConfig =
+    useOwnScoped && !options.overrides && !options.resetBase;
+
+  return ctx.run(resolved, async () => {
+    try {
+      return await fn();
+    } finally {
+      if (shouldSyncToScopedConfig) {
+        const latest = storage.getStore();
+        if (latest) {
+          config.context = cloneContext(latest);
+        }
+      }
+    }
   });
 }
 
@@ -168,116 +270,18 @@ function parseCookieHeader(header: string): Record<string, string> {
     .split(';')
     .map((c) => c.trim())
     .filter(Boolean)
-    .reduce((acc, curr) => {
-      const [key, ...val] = curr.split('=');
-      if (key) acc[key] = val.join('=');
-      return acc;
-    }, {} as Record<string, string>);
+    .reduce(
+      (acc, curr) => {
+        const [key, ...val] = curr.split('=');
+        if (key) acc[key] = val.join('=');
+        return acc;
+      },
+      {} as Record<string, string>
+    );
 }
 
 function serializeCookies(cookies: Record<string, string>): string {
   return Object.entries(cookies)
     .map(([k, v]) => `${k}=${v}`)
     .join('; ');
-}
-
-type HeaderDiff = {
-  set: Array<[string, string]>;
-  removed: string[];
-};
-
-type ExtensionOverrides = {
-  headers?: HeaderDiff;
-  tenantId?: { value: Context['tenantId'] };
-  userId?: { value: Context['userId'] };
-};
-
-async function resolveExtensionOverrides(
-  config: Config,
-  existing: Context
-): Promise<{ overrides?: ExtensionOverrides; ran: boolean }> {
-  if (!config.extensions?.length || !config.extensionCtx) {
-    return { ran: false };
-  }
-
-  let updated: Context | undefined;
-  await ctx.run(
-    {
-      headers: new Headers(existing.headers),
-      tenantId: existing.tenantId,
-      userId: existing.userId,
-    },
-    async () => {
-      await config.extensionCtx?.runExtensions(
-        ExtensionState.withContext,
-        config
-      );
-      updated = ctx.get();
-    }
-  );
-
-  if (!updated) {
-    return { ran: true };
-  }
-
-  const diff = diffContext(existing, updated);
-  return { overrides: diff, ran: true };
-}
-
-function diffContext(
-  before: Context,
-  after: Context
-): ExtensionOverrides | undefined {
-  const headers = diffHeaders(before.headers, after.headers);
-  const tenantChanged = before.tenantId !== after.tenantId;
-  const userChanged = before.userId !== after.userId;
-
-  if (!headers && !tenantChanged && !userChanged) {
-    return undefined;
-  }
-
-  const overrides: ExtensionOverrides = {};
-  if (headers) {
-    overrides.headers = headers;
-  }
-  if (tenantChanged) {
-    overrides.tenantId = { value: after.tenantId };
-  }
-  if (userChanged) {
-    overrides.userId = { value: after.userId };
-  }
-  return overrides;
-}
-
-function diffHeaders(before: Headers, after: Headers): HeaderDiff | undefined {
-  const beforeMap = headersToMap(before);
-  const afterMap = headersToMap(after);
-  const set: Array<[string, string]> = [];
-  const removed: string[] = [];
-
-  for (const [key, value] of afterMap.entries()) {
-    if (beforeMap.get(key) !== value) {
-      set.push([key, value]);
-    }
-  }
-
-  for (const key of beforeMap.keys()) {
-    if (!afterMap.has(key)) {
-      removed.push(key);
-    }
-  }
-
-  if (set.length === 0 && removed.length === 0) {
-    return undefined;
-  }
-
-  return { set, removed };
-}
-
-function headersToMap(headers: Headers): Map<string, string> {
-  const map = new Map<string, string>();
-  headers.forEach((value, key) => {
-    map.set(key.toLowerCase(), value);
-  });
-  return map;
 }
