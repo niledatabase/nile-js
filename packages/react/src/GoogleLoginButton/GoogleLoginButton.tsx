@@ -1,9 +1,9 @@
-import React from 'react';
-import { Slot } from '@radix-ui/react-slot';
-import { signIn } from '@niledatabase/client';
+'use client';
 
-import { cn } from '../../lib/utils';
-import { buttonVariants, ButtonProps } from '../../components/ui/button';
+import React from 'react';
+
+import { ButtonProps } from '../../components/ui/button';
+import { SSOButton } from '../SSOButton';
 import { SSOButtonProps } from '../types';
 
 /**
@@ -12,40 +12,14 @@ import { SSOButtonProps } from '../types';
  * @param props callbackUrl: a string to override the URL provided by the context
  * @returns a JSX.Element to render
  */
-const GoogleSSOButton = ({
-  callbackUrl,
-  className,
-  variant,
-  size,
-  buttonText = 'Continue with Google',
-  asChild = false,
-  init,
-  auth,
-  fetchUrl,
-  baseUrl,
-  onClick,
-  ...props
-}: ButtonProps & SSOButtonProps) => {
-  const Comp = asChild ? Slot : 'button';
-  return (
-    <Comp
-      data-slot="google-button"
-      className={cn(
-        buttonVariants({ variant, size, className }),
-        'bg-[#4285f4] hover:bg-[#4285f4] hover:bg-opacity-85 pl-[3px] text-white'
-      )}
-      onClick={async (e) => {
-        const res = await signIn('google', {
-          callbackUrl,
-          init,
-          auth,
-          fetchUrl,
-          baseUrl,
-        });
-        onClick && onClick(e, res);
-      }}
-      {...props}
-    >
+const GoogleSSOButton = (props: ButtonProps & SSOButtonProps) => (
+  <SSOButton
+    provider="google"
+    dataSlot="google-button"
+    defaultButtonText="Continue with Google"
+    providerClassName="bg-[#4285f4] hover:bg-[#4285f4] hover:bg-opacity-85 pl-[3px] text-white"
+    icon={<GoogleLogo />}
+    renderDefaultContent={(buttonText, icon) => (
       <div className="inline-flex items-center flex-1 justify-between font-roboto rounded-[4px] gap-4 google-logo">
         <div
           style={{
@@ -54,19 +28,26 @@ const GoogleSSOButton = ({
             padding: '0.5rem',
           }}
         >
-          <GoogleLogo />
+          {icon}
         </div>
         {buttonText}
       </div>
-    </Comp>
-  );
-};
+    )}
+    {...props}
+  />
+);
 GoogleSSOButton.displayName = 'GoogleSSOButton';
 export default GoogleSSOButton;
 
 function GoogleLogo() {
   return (
-    <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18">
+    <svg
+      aria-hidden="true"
+      focusable="false"
+      xmlns="http://www.w3.org/2000/svg"
+      width="18"
+      height="18"
+    >
       <g fill="#000" fillRule="evenodd">
         <path
           d="M9 3.48c1.69 0 2.83.73 3.48 1.34l2.54-2.48C13.46.89 11.43 0 9 0 5.48 0 2.44 2.02.96 4.96l2.91 2.26C4.6 5.05 6.62 3.48 9 3.48z"

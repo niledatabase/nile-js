@@ -1,52 +1,21 @@
 'use client';
 
 import React from 'react';
-import { Slot } from '@radix-ui/react-slot';
-import { signIn } from '@niledatabase/client';
 
-import { cn } from '../../lib/utils';
-import { buttonVariants, ButtonProps } from '../../components/ui/button';
+import { ButtonProps } from '../../components/ui/button';
+import { SSOButton } from '../SSOButton';
 import { SSOButtonProps } from '../types';
 
-const OktaSignInButton = ({
-  callbackUrl,
-  className,
-  buttonText = 'Continue with Okta',
-  variant,
-  size,
-  asChild = false,
-  init,
-  auth,
-  fetchUrl,
-  baseUrl,
-  onClick,
-  ...props
-}: ButtonProps & SSOButtonProps) => {
-  const Comp = asChild ? Slot : 'button';
-  return (
-    <Comp
-      data-slot="okta-button"
-      className={cn(
-        buttonVariants({ variant, size, className }),
-        'bg-[#181818] hover:bg-[#3f59e4] pl-[3px] gap-4 transition-colors shadow-md text-white'
-      )}
-      onClick={async (e) => {
-        const res = await signIn('okta', {
-          callbackUrl,
-          init,
-          auth,
-          fetchUrl,
-          baseUrl,
-        });
-        onClick && onClick(e, res);
-      }}
-      {...props}
-    >
-      <OktaLogo />
-      {buttonText}
-    </Comp>
-  );
-};
+const OktaSignInButton = (props: ButtonProps & SSOButtonProps) => (
+  <SSOButton
+    provider="okta"
+    dataSlot="okta-button"
+    defaultButtonText="Continue with Okta"
+    providerClassName="bg-[#181818] hover:bg-[#3f59e4] pl-[3px] gap-4 transition-colors shadow-md text-white"
+    icon={<OktaLogo />}
+    {...props}
+  />
+);
 
 OktaSignInButton.displayName = 'OktaSignInButton';
 export default OktaSignInButton;
@@ -54,6 +23,8 @@ export default OktaSignInButton;
 const OktaLogo = () => {
   return (
     <svg
+      aria-hidden="true"
+      focusable="false"
       xmlns="http://www.w3.org/2000/svg"
       viewBox="0 0 63 63"
       fill="currentColor"

@@ -1,52 +1,21 @@
 'use client';
 
 import React from 'react';
-import { Slot } from '@radix-ui/react-slot';
-import { signIn } from '@niledatabase/client';
 
-import { cn } from '../../lib/utils';
-import { buttonVariants, ButtonProps } from '../../components/ui/button';
+import { ButtonProps } from '../../components/ui/button';
+import { SSOButton } from '../SSOButton';
 import { SSOButtonProps } from '../types';
 
-const AzureSignInButton = ({
-  callbackUrl,
-  className,
-  buttonText = 'Continue with Microsoft',
-  variant,
-  size,
-  init,
-  asChild = false,
-  auth,
-  fetchUrl,
-  baseUrl,
-  onClick,
-  ...props
-}: ButtonProps & SSOButtonProps) => {
-  const Comp = asChild ? Slot : 'button';
-  return (
-    <Comp
-      data-slot="azure-button"
-      className={cn(
-        buttonVariants({ variant, size, className }),
-        'bg-[#0078d4] hover:bg-[#0078d4] hover:bg-opacity-85 pl-[3px] text-white gap-4 transition-colors shadow-md'
-      )}
-      onClick={async (e) => {
-        const res = await signIn('azure-ad', {
-          callbackUrl,
-          init,
-          auth,
-          fetchUrl,
-          baseUrl,
-        });
-        onClick && onClick(e, res);
-      }}
-      {...props}
-    >
-      <MicrosoftIcon />
-      {buttonText}
-    </Comp>
-  );
-};
+const AzureSignInButton = (props: ButtonProps & SSOButtonProps) => (
+  <SSOButton
+    provider="azure-ad"
+    dataSlot="azure-button"
+    defaultButtonText="Continue with Microsoft"
+    providerClassName="bg-[#0078d4] hover:bg-[#0078d4] hover:bg-opacity-85 pl-[3px] text-white gap-4 transition-colors shadow-md"
+    icon={<MicrosoftIcon />}
+    {...props}
+  />
+);
 
 AzureSignInButton.displayName = 'AzureSignInButton';
 export default AzureSignInButton;
@@ -54,6 +23,8 @@ export default AzureSignInButton;
 const MicrosoftIcon = () => {
   return (
     <svg
+      aria-hidden="true"
+      focusable="false"
       xmlns="http://www.w3.org/2000/svg"
       viewBox="0 0 23 23"
       className="w-5 h-5 ml-3"

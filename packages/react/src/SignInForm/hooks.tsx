@@ -5,7 +5,7 @@ import { useQueryClientOrDefault } from '../../lib/queryClient';
 
 import { Props, LoginInfo } from './types';
 
-export function useSignIn(params?: Props) {
+export function useSignInMutation(params?: Props) {
   const {
     onSuccess,
     onError,
@@ -20,7 +20,7 @@ export function useSignIn(params?: Props) {
     client,
   } = params ?? {};
   const queryClient = useQueryClientOrDefault(client);
-  const mutation = useMutation(
+  return useMutation(
     {
       mutationFn: async (_data: LoginInfo) => {
         const d = { ..._data, callbackUrl };
@@ -48,5 +48,8 @@ export function useSignIn(params?: Props) {
     },
     queryClient
   );
-  return mutation.mutate;
+}
+
+export function useSignIn(params?: Props) {
+  return useSignInMutation(params).mutate;
 }

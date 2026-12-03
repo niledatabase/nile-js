@@ -1,52 +1,21 @@
 'use client';
 
 import React from 'react';
-import { Slot } from '@radix-ui/react-slot';
-import { signIn } from '@niledatabase/client';
 
-import { cn } from '../../lib/utils';
-import { buttonVariants, ButtonProps } from '../../components/ui/button';
+import { ButtonProps } from '../../components/ui/button';
+import { SSOButton } from '../SSOButton';
 import { SSOButtonProps } from '../types';
 
-const DiscordSignInButton = ({
-  callbackUrl,
-  className,
-  buttonText = 'Continue with Discord',
-  variant,
-  size,
-  asChild = false,
-  init,
-  auth,
-  fetchUrl,
-  baseUrl,
-  onClick,
-  ...props
-}: ButtonProps & SSOButtonProps) => {
-  const Comp = asChild ? Slot : 'button';
-  return (
-    <Comp
-      className={cn(
-        buttonVariants({ variant, size, className }),
-        'bg-[#5865F2] hover:bg-[#5865F2] hover:bg-opacity-85 pl-[3px] gap-4 transition-colors border shadow-md text-white'
-      )}
-      data-slot="discord-button"
-      onClick={async (e) => {
-        const res = await signIn('discord', {
-          callbackUrl,
-          init,
-          auth,
-          fetchUrl,
-          baseUrl,
-        });
-        onClick && onClick(e, res);
-      }}
-      {...props}
-    >
-      <Icon />
-      {buttonText}
-    </Comp>
-  );
-};
+const DiscordSignInButton = (props: ButtonProps & SSOButtonProps) => (
+  <SSOButton
+    provider="discord"
+    dataSlot="discord-button"
+    defaultButtonText="Continue with Discord"
+    providerClassName="bg-[#5865F2] hover:bg-[#5865F2] hover:bg-opacity-85 pl-[3px] gap-4 transition-colors border shadow-md text-white"
+    icon={<Icon />}
+    {...props}
+  />
+);
 
 DiscordSignInButton.displayName = 'DiscordSignInButton';
 export default DiscordSignInButton;
@@ -54,12 +23,13 @@ export default DiscordSignInButton;
 const Icon = () => {
   return (
     <svg
+      aria-hidden="true"
+      focusable="false"
       className="w-5 h-5 ml-3"
       viewBox="0 0 75 59"
       version="1.1"
       xmlns="http://www.w3.org/2000/svg"
     >
-      <title>discord-icon</title>
       <g
         id="Page-1"
         stroke="none"

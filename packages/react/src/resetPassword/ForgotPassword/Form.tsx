@@ -15,7 +15,7 @@ import {
   Password,
 } from '../../../components/ui/form';
 import { QueryClientBoundary } from '../../../lib/queryClient';
-import { useForgotPassword, useResetPassword } from '../hooks';
+import { useForgotPasswordMutation, useResetPasswordMutation } from '../hooks';
 import { Props } from '../types';
 
 export default function ResetPasswordForm(props: Props) {
@@ -27,7 +27,12 @@ export default function ResetPasswordForm(props: Props) {
 }
 
 function ResetForm(props: Props) {
-  const { defaultValues, mode, ...params } = props;
+  const {
+    defaultValues,
+    mode,
+    buttonText = 'Update password',
+    ...params
+  } = props;
   const form = useForm({
     defaultValues: {
       email: '',
@@ -36,11 +41,13 @@ function ResetForm(props: Props) {
       ...defaultValues,
     },
   });
-  const forgotPassword = useForgotPassword(params);
-  const resetPassword = useResetPassword(params);
+  const forgotMutation = useForgotPasswordMutation(params);
+  const resetMutation = useResetPasswordMutation(params);
   const password = form.watch('password');
   const confirmPassword = form.watch('confirmPassword');
   const [disabled, setDisabled] = useState(true);
+  const isPending = forgotMutation.isPending || resetMutation.isPending;
+  const mutationError = forgotMutation.error || resetMutation.error;
 
   useEffect(() => {
     form.clearErrors();
@@ -61,9 +68,9 @@ function ResetForm(props: Props) {
       <form
         onSubmit={form.handleSubmit(({ email, password }) => {
           if (mode === 'forgot' || (!mode && !email)) {
-            forgotPassword({ password });
+            forgotMutation.mutate({ password });
           } else {
-            resetPassword({ email, password });
+            resetMutation.mutate({ email, password });
           }
         })}
         className="py-2"
@@ -82,7 +89,7 @@ function ResetForm(props: Props) {
             )}
           />
         ) : null}
-        <Password />
+        <Password autoComplete="new-password" />
         <FormField
           control={form.control}
           name="confirmPassword"
@@ -104,11 +111,19 @@ function ResetForm(props: Props) {
             );
           }}
         />
+        {!props.onError && mutationError ? (
+          <p role="alert" className="text-sm font-medium text-destructive">
+            {mutationError instanceof Error
+              ? mutationError.message
+              : 'Password update failed'}
+          </p>
+        ) : null}
         <Button
           type="submit"
+          loading={isPending}
           disabled={Object.keys(form.formState.errors).length > 0 || disabled}
         >
-          Update password
+          {buttonText}
         </Button>
       </form>
     </Form>

@@ -6,7 +6,7 @@ import { useQueryClientOrDefault } from '../../lib/queryClient';
 
 import { MutateFnParams, Params } from './types';
 
-export function useResetPassword(params?: Params) {
+export function useResetPasswordMutation(params?: Params) {
   const {
     auth,
     baseUrl = '',
@@ -46,10 +46,14 @@ export function useResetPassword(params?: Params) {
 
   useCsrf(params);
 
-  return mutation.mutate;
+  return mutation;
 }
 
-export function useForgotPassword(params?: Params) {
+export function useResetPassword(params?: Params) {
+  return useResetPasswordMutation(params).mutate;
+}
+
+export function useForgotPasswordMutation(params?: Params) {
   const {
     auth,
     baseUrl = '',
@@ -89,5 +93,9 @@ export function useForgotPassword(params?: Params) {
 
   useCsrf(params);
 
-  return mutation.mutate;
+  return mutation;
+}
+
+export function useForgotPassword(params?: Params) {
+  return useForgotPasswordMutation(params).mutate;
 }

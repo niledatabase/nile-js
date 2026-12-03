@@ -182,13 +182,14 @@ const Email = ({ hide }: { hide?: boolean }) => {
         }
         return (
           <FormItem>
-            <FormLabel htmlFor={field.name}>Email</FormLabel>
+            <FormLabel>Email</FormLabel>
             <FormControl>
               <Input
                 placeholder="Email"
                 {...field}
+                type="email"
                 aria-label={field.name}
-                autoComplete="current-email"
+                autoComplete="email"
                 required
               />
             </FormControl>
@@ -201,7 +202,11 @@ const Email = ({ hide }: { hide?: boolean }) => {
   );
 };
 
-const Password = () => {
+const Password = ({
+  autoComplete = 'current-password',
+}: {
+  autoComplete?: string;
+} = {}) => {
   const form = useFormContext();
   return (
     <FormField
@@ -210,14 +215,14 @@ const Password = () => {
       render={({ field }) => {
         return (
           <FormItem>
-            <FormLabel htmlFor={field.name}>Password</FormLabel>
+            <FormLabel>Password</FormLabel>
             <FormControl>
               <Input
                 placeholder="Password"
                 {...field}
                 type="password"
                 aria-label={field.name}
-                autoComplete="current-password"
+                autoComplete={autoComplete}
                 required
               />
             </FormControl>

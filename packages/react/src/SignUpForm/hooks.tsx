@@ -6,7 +6,7 @@ import { useQueryClientOrDefault } from '../../lib/queryClient';
 
 import { Props, SignUpInfo } from './types';
 
-export function useSignUp<T extends SignUpInfo>(
+export function useSignUpMutation<T extends SignUpInfo>(
   params: Props = {},
   client?: QueryClient
 ) {
@@ -21,7 +21,7 @@ export function useSignUp<T extends SignUpInfo>(
 
   const mutation = useMutation(
     {
-      mutationFn: async (_data) => {
+      mutationFn: async (_data: T) => {
         const possibleData = beforeMutate && beforeMutate(_data);
         const payload: T = { ..._data, ...possibleData };
         const res = await signUp({
@@ -46,5 +46,12 @@ export function useSignUp<T extends SignUpInfo>(
 
   usePrefetch(params);
 
-  return mutation.mutate;
+  return mutation;
+}
+
+export function useSignUp<T extends SignUpInfo>(
+  params: Props = {},
+  client?: QueryClient
+) {
+  return useSignUpMutation<T>(params, client).mutate;
 }
