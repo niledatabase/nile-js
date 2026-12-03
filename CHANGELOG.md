@@ -3,6 +3,14 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [5.3.3](https://github.com/niledatabase/nile-js/compare/v5.3.3-alpha.5...v5.3.3) (2026-12-03)
+
+## 5.3.2 (2026-12-01)
+
+### Bug Fixes
+
+- **ci:** use conventional release commit message for lerna version ([0fc3598](https://github.com/niledatabase/nile-js/commit/0fc35984677731ed0d05622189e6cb60216ec4ac))
+
 ## [5.3.3-alpha.5](https://github.com/niledatabase/nile-js/compare/v5.3.3-alpha.4...v5.3.3-alpha.5) (2026-12-03)
 
 ### Bug Fixes
