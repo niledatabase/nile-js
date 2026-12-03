@@ -3,6 +3,12 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [5.3.3-alpha.5](https://github.com/niledatabase/nile-js/compare/v5.3.3-alpha.4...v5.3.3-alpha.5) (2026-12-03)
+
+### Bug Fixes
+
+- **react:** make SessionProvider SSR snapshot environment-independent ([e9bd84d](https://github.com/niledatabase/nile-js/commit/e9bd84d7f28b45a3042906814adbdec4f30de3fe)), closes [#418](https://github.com/niledatabase/nile-js/issues/418)
+
 ## [5.3.3-alpha.4](https://github.com/niledatabase/nile-js/compare/v5.3.3-alpha.3...v5.3.3-alpha.4) (2026-12-03)
 
 **Note:** Version bump only for package @niledatabase/react
