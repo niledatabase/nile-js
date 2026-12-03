@@ -2314,7 +2314,7 @@ __metadata:
     react: "npm:^19.1.0"
     react-dom: "npm:^19.1.0"
     react-hook-form: "npm:^7.55.0"
-    set-cookie-parser: "npm:^2.7.1"
+    set-cookie-parser: "npm:^4.0.0"
     tailwind-merge: "npm:^3.2.0"
     tailwindcss: "npm:^4.3.5"
     ts-node: "npm:^10.9.2"
@@ -14014,10 +14014,10 @@ __metadata:
   languageName: node
   linkType: hard
 
-"set-cookie-parser@npm:^2.7.1":
-  version: 2.7.3
-  resolution: "set-cookie-parser@npm:2.7.3"
-  checksum: 10/6a7defd64127656bceb15b5dabffd08df9840a56687a1be69834ded93c268b81448b497f14432dafbbe7b94055cab163798ca1ff86dffa06f7a3679e60f705c6
+"set-cookie-parser@npm:^4.0.0":
+  version: 4.0.0
+  resolution: "set-cookie-parser@npm:4.0.0"
+  checksum: 10/491a7ab3e17780224395328aca0d1b5a457cdcb92060b1e0a0bc22a118f107856c1580a2e556e9536cab5ed04567c452dabb4afaf20492a24347ae566e2ee28d
   languageName: node
   linkType: hard
 
