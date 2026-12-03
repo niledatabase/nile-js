@@ -79,8 +79,8 @@ const createAuthorizerSnapshot = (): AuthState => ({
 });
 
 const serverAuthorizerSnapshot: AuthState = Object.freeze({
-  basePath: auth.state.basePath,
-  baseUrl: auth.state.baseUrl,
+  basePath: '/api',
+  baseUrl: '',
   lastSync: 0,
   getSession: () => undefined,
   session: undefined,

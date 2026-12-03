@@ -195,4 +195,64 @@ describe('SessionProvider reactivity', () => {
       (global as unknown as { Response: unknown }).Response = OriginalResponse;
     }
   });
+
+  it('hydrates SSR HTML cleanly even when client auth.state.baseUrl differs from localhost', async () => {
+    const previousBaseUrl = auth.state.baseUrl;
+    const previousBasePath = auth.state.basePath;
+    const consoleErrorSpy = jest
+      .spyOn(console, 'error')
+      .mockImplementation(() => {});
+    const fetchMock = jest.fn().mockResolvedValue({
+      ok: true,
+      clone: () => ({ ok: true }),
+      json: async () => ({}),
+    });
+    global.fetch = fetchMock as unknown as typeof fetch;
+
+    function SnapshotReader() {
+      const session = useSession();
+      return (
+        <pre data-testid="snapshot">
+          {JSON.stringify({
+            basePath: session.state.basePath,
+            baseUrl: session.state.baseUrl,
+            loading: session.state.loading,
+          })}
+        </pre>
+      );
+    }
+
+    try {
+      // Simulate hydrating on a deployed non-localhost domain where browser
+      // window.location.origin differs from Node SSR's localhost fallback.
+      auth.state.baseUrl = 'https://deployed.example.com';
+      auth.state.basePath = '/custom-api';
+
+      const container = document.createElement('div');
+      container.innerHTML =
+        '<pre data-testid="snapshot">{&quot;basePath&quot;:&quot;/api&quot;,&quot;baseUrl&quot;:&quot;&quot;,&quot;loading&quot;:true}</pre>';
+      document.body.appendChild(container);
+
+      try {
+        render(
+          <SessionProvider>
+            <SnapshotReader />
+          </SessionProvider>,
+          { container, hydrate: true }
+        );
+
+        await waitFor(() => {
+          expect(screen.getByTestId('snapshot').textContent).toContain(
+            '"baseUrl":"https://deployed.example.com"'
+          );
+        });
+        expect(consoleErrorSpy).not.toHaveBeenCalled();
+      } finally {
+        container.remove();
+      }
+    } finally {
+      auth.state.baseUrl = previousBaseUrl;
+      auth.state.basePath = previousBasePath;
+    }
+  });
 });
