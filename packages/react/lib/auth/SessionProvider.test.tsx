@@ -234,18 +234,20 @@ describe('SessionProvider reactivity', () => {
       document.body.appendChild(container);
 
       try {
+        const onRecoverableError = jest.fn();
         render(
           <SessionProvider>
             <SnapshotReader />
           </SessionProvider>,
-          { container, hydrate: true }
+          { container, hydrate: true, onRecoverableError }
         );
 
         await waitFor(() => {
-          expect(screen.getByTestId('snapshot').textContent).toContain(
-            '"baseUrl":"https://deployed.example.com"'
-          );
+          const text = screen.getByTestId('snapshot').textContent;
+          expect(text).toContain('"baseUrl":"https://deployed.example.com"');
+          expect(text).toContain('"loading":false');
         });
+        expect(onRecoverableError).not.toHaveBeenCalled();
         expect(consoleErrorSpy).not.toHaveBeenCalled();
       } finally {
         container.remove();
