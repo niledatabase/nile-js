@@ -27,16 +27,82 @@ import { sanitizeRedirectUrl } from './sanitizeRedirectUrl';
 
 const SESSION_CACHE_TTL_MS = 5_000;
 
+function getDefaultOrigin(): string {
+  if (typeof window !== 'undefined' && window.location?.origin) {
+    return window.location.origin;
+  }
+  return 'http://localhost:3000';
+}
+
+function getDefaultHref(): string {
+  if (typeof window !== 'undefined' && window.location?.href) {
+    return window.location.href;
+  }
+  return '/';
+}
+
+function navigateTo(url: string): void {
+  if (typeof window === 'undefined' || !window.location) {
+    return;
+  }
+  window.location.href = url;
+  if (url.includes('#')) {
+    window.location.reload();
+  }
+}
+
+function reloadPage(): void {
+  if (typeof window === 'undefined' || !window.location) {
+    return;
+  }
+  window.location.reload();
+}
+
+function mergeHeaders(...sources: Array<HeadersInit | undefined>): Headers {
+  const merged = new Headers();
+  for (const source of sources) {
+    if (!source) continue;
+    new Headers(source).forEach((value, key) => {
+      merged.set(key, value);
+    });
+  }
+  return merged;
+}
+
+function resolveUrl(url: string, fallbackBase?: string): URL {
+  const base = fallbackBase || getDefaultOrigin();
+  return new URL(url, base);
+}
+
+function appendSearchParams(
+  url: string,
+  params: URLSearchParams | Record<string, string>,
+  fallbackBase?: string
+): string {
+  const entries =
+    params instanceof URLSearchParams
+      ? Array.from(params.entries())
+      : Object.entries(params);
+  if (entries.length === 0) {
+    return url;
+  }
+  const isAbsolute = /^https?:\/\//i.test(url);
+  const parsed = resolveUrl(url, fallbackBase);
+  for (const [key, value] of entries) {
+    parsed.searchParams.set(key, value);
+  }
+  if (isAbsolute) {
+    return parsed.toString();
+  }
+  return `${parsed.pathname}${parsed.search}${parsed.hash}`;
+}
+
 function extractErrorParam(url: unknown): string | null {
   if (typeof url !== 'string' || !url) {
     return null;
   }
   try {
-    const base =
-      typeof window !== 'undefined' && window.location?.origin
-        ? window.location.origin
-        : 'http://localhost';
-    return new URL(url, base).searchParams.get('error');
+    return resolveUrl(url).searchParams.get('error');
   } catch {
     return null;
   }
@@ -71,7 +137,7 @@ export default class Authorizer {
     const { proxy, addListener, removeListener } =
       createObservableObject<AuthState>(
         {
-          basePath: parseUrl(config?.basePath).path,
+          basePath: parseBasePath(config?.basePath),
           baseUrl: parseUrl(config?.baseUrl).origin,
           lastSync: 0,
           getSession: (...args: any[]) => this.getSession(...args),
@@ -151,8 +217,10 @@ export default class Authorizer {
   }
 
   configure(config?: Config) {
-    if (config?.basePath) this.state.basePath = parseUrl(config?.basePath).path;
-    if (config?.baseUrl) this.baseUrl = config.baseUrl;
+    if (config?.basePath) {
+      this.state.basePath = parseBasePath(config.basePath);
+    }
+    if (config?.baseUrl) this.baseUrl = parseUrl(config.baseUrl).origin;
     if (config?.init) this.requestInit = config.init;
 
     return this;
@@ -195,20 +263,25 @@ export default class Authorizer {
 
   async #sendData(
     url: string,
-    init?: RequestInit
+    init?: RequestInit,
+    baseInit?: RequestInit
   ): Promise<Response | undefined> {
     try {
+      const effectiveBaseInit = baseInit ?? this.requestInit;
+      const headers = mergeHeaders(
+        { 'Content-Type': 'application/json' },
+        effectiveBaseInit?.headers,
+        init?.headers
+      );
       const options: RequestInit = {
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        ...(this.requestInit ? this.requestInit : {}),
+        ...(effectiveBaseInit ?? {}),
         ...init,
+        headers,
       };
 
-      const filledUrl = !url.startsWith('http')
-        ? `${window.location.origin}${url}`
-        : url;
+      const filledUrl = /^https?:\/\//i.test(url)
+        ? url
+        : `${getDefaultOrigin()}${url.startsWith('/') ? url : `/${url}`}`;
 
       const res = await fetch(filledUrl, options);
       this.state.loading = false;
@@ -220,56 +293,57 @@ export default class Authorizer {
   }
   async #fetchData<T = any>(
     url: string,
-    init?: RequestInit
+    init?: RequestInit,
+    baseInit?: RequestInit
   ): Promise<T | undefined> {
-    const options: RequestInit = {
-      ...(this.requestInit ? this.requestInit : {}),
-      ...init,
-    };
-    const res = await this.#sendData(url, options);
+    const res = await this.#sendData(url, init, baseInit);
 
     const errorHandler = res?.clone();
     try {
       if (res?.ok) {
         const data = await res.json();
         this.state.loading = false;
+        if (data == null) {
+          return undefined;
+        }
+        if (typeof data !== 'object') {
+          return data as T;
+        }
         return Object.keys(data).length > 0 ? data : undefined;
       } else {
-        const error = await errorHandler?.text();
-        if (error) {
-          const updatedUrl = new URL(url);
-          updatedUrl.searchParams.set('error', error);
+        const errorText = await errorHandler?.text?.();
+        if (errorText) {
+          const updatedUrl = resolveUrl(url);
+          updatedUrl.searchParams.set('error', errorText);
           return { url: updatedUrl.toString() } as T;
         }
         if (res?.status === 404) {
-          const updatedUrl = new URL(url);
+          const updatedUrl = resolveUrl(url);
           updatedUrl.searchParams.set('error', 'Not found');
           return { url: updatedUrl.toString() } as T;
         }
       }
     } catch (error) {
-      if (error instanceof Error) {
-        // this is fine
-        if (!error.message.includes('is not valid JSON')) {
-          this.#logger.error('CLIENT_FETCH_ERROR', {
-            error: error as Error,
-            url,
-          });
-        } else {
-          const error = await errorHandler?.text();
-          if (error) {
-            const updatedUrl = new URL(url);
-            updatedUrl.searchParams.set('error', error);
-            return { url: updatedUrl.toString() } as T;
-          }
+      if (error instanceof SyntaxError) {
+        const errorText = await errorHandler?.text?.();
+        if (errorText) {
+          const updatedUrl = resolveUrl(url);
+          updatedUrl.searchParams.set('error', errorText);
+          return { url: updatedUrl.toString() } as T;
         }
+      } else if (error instanceof Error) {
+        this.#logger.error('CLIENT_FETCH_ERROR', {
+          error,
+          url,
+        });
       }
       return undefined;
     }
   }
   async #fetchFormData<T = { url: string }>(
     url: string,
-    init: RequestInit
+    init: RequestInit,
+    baseInit?: RequestInit
   ): Promise<
     | {
         data: T;
@@ -280,85 +354,149 @@ export default class Authorizer {
     | undefined
   > {
     try {
-      const res = await fetch(url, {
-        ...this.requestInit,
-        ...init,
-        headers: {
-          'Content-Type': 'application/x-www-form-urlencoded',
-        },
+      const effectiveBaseInit = baseInit ?? this.requestInit;
+      const headers = mergeHeaders(effectiveBaseInit?.headers, init.headers, {
+        'Content-Type': 'application/x-www-form-urlencoded',
       });
-      if (res) {
+      const filledUrl = /^https?:\/\//i.test(url)
+        ? url
+        : `${getDefaultOrigin()}${url.startsWith('/') ? url : `/${url}`}`;
+
+      const res = await fetch(filledUrl, {
+        ...(effectiveBaseInit ?? {}),
+        ...init,
+        headers,
+      });
+      if (!res) {
+        throw new Error(`Unable to fetch ${url}`);
+      }
+
+      const fallbackClone =
+        typeof res.clone === 'function' ? res.clone() : undefined;
+      const contentType = res.headers?.get?.('content-type');
+      if (
+        contentType &&
+        !contentType.toLowerCase().includes('application/json') &&
+        !contentType.toLowerCase().includes('+json')
+      ) {
+        const text = typeof res.text === 'function' ? await res.text() : '';
+        const errorUrl = resolveUrl(url);
+        if (!res.ok && text) {
+          errorUrl.searchParams.set('error', text);
+        }
+        return {
+          data: { url: errorUrl.toString() } as unknown as T,
+          status: res.status,
+          ok: res.ok,
+          url: res.url || errorUrl.toString(),
+        };
+      }
+
+      try {
+        const data = await res.json();
         if (res.ok) {
           return {
-            data: (await res.json()) as T,
+            data: data as T,
             status: res.status,
             ok: res.ok,
             url: res.url,
           };
         }
-        const data = await res.json();
+        const errUrl =
+          data && typeof data === 'object' && 'url' in data
+            ? String((data as { url?: unknown }).url ?? '')
+            : res.url ?? '';
         return {
           data: data as T,
           status: res.status,
-          ok: res?.ok,
-          url: data.url,
+          ok: res.ok,
+          url: errUrl,
         };
-      }
-      throw new Error(`Unable to fetch ${url}`);
-    } catch (error) {
-      if (error instanceof Error) {
-        // this is fine
-        if (!error.message.includes('is not valid JSON')) {
-          this.#logger.error('CLIENT_FETCH_ERROR', {
-            error: error as Error,
-            url,
-          });
+      } catch (parseError) {
+        if (parseError instanceof SyntaxError) {
+          const text =
+            typeof fallbackClone?.text === 'function'
+              ? await fallbackClone.text()
+              : '';
+          if (!res.ok) {
+            const errorUrl = resolveUrl(url);
+            if (text) {
+              errorUrl.searchParams.set('error', text);
+            }
+            return {
+              data: { url: errorUrl.toString() } as unknown as T,
+              status: res.status,
+              ok: res.ok,
+              url: res.url || errorUrl.toString(),
+            };
+          }
+          return undefined;
         }
+        throw parseError;
+      }
+    } catch (error) {
+      if (error instanceof Error && !(error instanceof SyntaxError)) {
+        this.#logger.error('CLIENT_FETCH_ERROR', {
+          error,
+          url,
+        });
       }
       return undefined;
     }
   }
 
-  async getProviders(url?: string) {
+  async getProviders(url?: string, baseInit?: RequestInit) {
     return await this.#fetchData<
       Record<LiteralUnion<BuiltInProviderType>, ClientSafeProvider>
-    >(url ?? `${this.apiBaseUrl}/auth/providers`);
+    >(url ?? `${this.apiBaseUrl}/auth/providers`, undefined, baseInit);
   }
 
-  async getCsrfToken(url?: string) {
+  async getCsrfToken(url?: string, baseInit?: RequestInit) {
     const response = await this.#fetchData<{ csrfToken: string }>(
-      url ?? `${this.apiBaseUrl}/auth/csrf`
+      url ?? `${this.apiBaseUrl}/auth/csrf`,
+      undefined,
+      baseInit
     );
     return response?.csrfToken;
   }
 
   async getSession(params?: GetSessionParams): Promise<NonErrorSession> {
-    if (this.status === State.SESSION) {
+    const hasCustomCallConfig = Boolean(params?.baseUrl || params?.init);
+    if (!hasCustomCallConfig && this.status === State.SESSION) {
       return this.#inFlightSession ?? this.state.session ?? null;
     }
-    this.status = State.SESSION;
+
+    const { apiBaseUrl, requestInit } = this.#resolveCallConfig({
+      baseUrl: params?.baseUrl,
+      init: params?.init,
+    });
+
+    const forceFetch =
+      params?.event === 'storage' ||
+      params?.event === 'poll' ||
+      params?.event === 'timer';
+
+    if (
+      !hasCustomCallConfig &&
+      !forceFetch &&
+      this.state.session &&
+      this.#isSessionCacheFresh()
+    ) {
+      return this.state.session;
+    }
+
+    if (!hasCustomCallConfig) {
+      this.status = State.SESSION;
+    }
+
     const run = async (): Promise<NonErrorSession> => {
       try {
-        if (params?.init) {
-          this.requestInit = params.init;
-        }
-
-        if (params?.baseUrl) {
-          this.baseUrl = params.baseUrl;
-        }
-
-        const forceFetch =
-          params?.event === 'storage' ||
-          params?.event === 'poll' ||
-          params?.event === 'timer';
-
-        if (!forceFetch && this.state.session && this.#isSessionCacheFresh()) {
-          return this.state.session;
-        }
         this.state.loading = true;
 
         const session = await this.#fetchData<NonErrorSession | undefined>(
-          `${this.apiBaseUrl}/auth/session`
+          `${apiBaseUrl}/auth/session`,
+          undefined,
+          requestInit
         );
 
         const nextSession = this.#normalizeSessionResponse(session);
@@ -375,8 +513,10 @@ export default class Authorizer {
         }
         return null;
       } finally {
-        this.status = null;
-        this.#inFlightSession = null;
+        if (!hasCustomCallConfig) {
+          this.status = null;
+          this.#inFlightSession = null;
+        }
         if (this.state.loading) {
           this.state.loading = false;
         }
@@ -384,7 +524,9 @@ export default class Authorizer {
     };
 
     const promise = run();
-    this.#inFlightSession = promise;
+    if (!hasCustomCallConfig) {
+      this.#inFlightSession = promise;
+    }
     return promise;
   }
 
@@ -414,58 +556,63 @@ export default class Authorizer {
       auth?: Authorizer | PartialAuthorizer;
       fetchUrl?: string;
       basePath?: string;
+      init?: RequestInit;
     }
   ): Promise<R extends true ? undefined : SignOutResponse> {
     const {
-      callbackUrl = window.location.href,
+      callbackUrl = getDefaultHref(),
       baseUrl,
       auth,
       fetchUrl,
       basePath,
+      init,
     } = options ?? {};
     const safeCallbackUrl = sanitizeRedirectUrl(callbackUrl);
+    const { apiBaseUrl, requestInit } = this.#resolveCallConfig({
+      baseUrl,
+      basePath,
+      auth,
+      init,
+    });
 
-    if (basePath) {
-      this.state.basePath = basePath;
+    const csrfToken = await this.getCsrfToken(
+      `${apiBaseUrl}/auth/csrf`,
+      requestInit
+    );
+    if (!csrfToken) {
+      this.#logger.error(
+        'CLIENT_CSRF_ERROR',
+        new Error('Failed to obtain CSRF token')
+      );
+      return undefined as R extends true ? undefined : SignOutResponse;
     }
 
-    if (baseUrl) {
-      this.baseUrl = baseUrl;
-    }
-
-    if (auth) {
-      this.requestInit = auth.requestInit;
-      if (auth.state?.baseUrl) {
-        this.baseUrl = auth.state.baseUrl;
-      }
-    }
-    const baseFetch = fetchUrl ?? `${this.apiBaseUrl}/auth/signout`;
+    const baseFetch = fetchUrl ?? `${apiBaseUrl}/auth/signout`;
     const fetchOptions: RequestInit = {
       method: 'post',
       body: new URLSearchParams({
-        csrfToken: String(await this.getCsrfToken()),
+        csrfToken,
         callbackUrl: safeCallbackUrl,
         json: String(true),
       }),
     };
     const res = await this.#fetchFormData<SignOutResponse>(
       baseFetch,
-      fetchOptions
+      fetchOptions,
+      requestInit
     );
 
     broadcast.post({ event: 'session', data: { trigger: 'signout' } });
 
-    // in the case you are going x-origin, we don't want to trust the nile.callback-url, so we will not redirect and just refresh the page
-    if (this.requestInit?.credentials) {
-      window.location.href = safeCallbackUrl;
-      if (safeCallbackUrl.includes('#')) window.location.reload();
+    const shouldRedirect = options?.redirect ?? true;
+    // in the case you are going x-origin, we don't want to trust the nile.callback-url, so we will redirect to safeCallbackUrl
+    if (shouldRedirect && requestInit?.credentials === 'include') {
+      navigateTo(safeCallbackUrl);
       return undefined as R extends true ? undefined : SignOutResponse;
     }
-    if (options?.redirect ?? true) {
+    if (shouldRedirect) {
       const url = sanitizeRedirectUrl(res?.data?.url ?? safeCallbackUrl);
-      window.location.href = url;
-      // If url contains a hash, the browser does not reload the page. We reload manually
-      if (url.includes('#')) window.location.reload();
+      navigateTo(url);
       return undefined as R extends true ? undefined : SignOutResponse;
     }
 
@@ -493,8 +640,8 @@ export default class Authorizer {
     P extends RedirectableProviderType ? SignInResponse | undefined : undefined
   > {
     const {
-      callbackUrl = window.location.href,
-      resetUrl = window.location.href,
+      callbackUrl = getDefaultHref(),
+      resetUrl = getDefaultHref(),
       providersUrl,
       csrfUrl,
       baseUrl,
@@ -507,22 +654,16 @@ export default class Authorizer {
     const safeCallbackUrl = sanitizeRedirectUrl(callbackUrl);
     const safeResetUrl = sanitizeRedirectUrl(resetUrl);
 
-    if (baseUrl) {
-      this.baseUrl = baseUrl;
-    }
-    if (auth) {
-      if (auth.requestInit) {
-        this.requestInit = auth.requestInit;
-      }
-      if (auth.state?.baseUrl) {
-        this.baseUrl = auth.state.baseUrl;
-      }
-    }
-    if (init) {
-      this.requestInit = init;
-    }
+    const { apiBaseUrl, requestInit } = this.#resolveCallConfig({
+      baseUrl,
+      auth,
+      init,
+    });
 
-    const providers = await this.getProviders(providersUrl);
+    const providers = await this.getProviders(
+      providersUrl ?? `${apiBaseUrl}/auth/providers`,
+      requestInit
+    );
 
     if (!providers) {
       return { error: 'No providers enabled' } as any;
@@ -535,33 +676,62 @@ export default class Authorizer {
     const isEmail = providers[provider].type === 'email';
     const isSupportingReturn = isCredentials || isEmail;
 
-    const baseFetch = `${this.apiBaseUrl}/auth`;
+    const csrfToken = await this.getCsrfToken(
+      csrfUrl ?? `${apiBaseUrl}/auth/csrf`,
+      requestInit
+    );
+    if (!csrfToken) {
+      return {
+        error: 'Failed to obtain CSRF token',
+        status: 0,
+        ok: false,
+        url: null,
+      } as any;
+    }
+
+    const baseFetch = `${apiBaseUrl}/auth`;
     const signInUrl =
       fetchUrl ??
       `${baseFetch}/${isCredentials ? 'callback' : 'signin'}/${provider}`;
 
-    const _signInUrl = `${signInUrl}${
-      authorizationParams ? `?${new URLSearchParams(authorizationParams)}` : ''
-    }`;
+    let _signInUrl = signInUrl;
+    if (authorizationParams) {
+      _signInUrl = appendSearchParams(
+        signInUrl,
+        new URLSearchParams(authorizationParams),
+        apiBaseUrl
+      );
+    }
 
-    const data = await this.#fetchFormData(_signInUrl, {
-      method: 'post',
-      body: new URLSearchParams({
-        ...remaining,
-        csrfToken: String(await this.getCsrfToken(csrfUrl)),
-        callbackUrl: safeCallbackUrl,
-        json: String(true),
-        resetUrl: safeResetUrl,
-      }),
-    });
-    if (data?.ok && this.requestInit?.credentials && isSupportingReturn) {
-      window.location.reload();
+    const data = await this.#fetchFormData(
+      _signInUrl,
+      {
+        method: 'post',
+        body: new URLSearchParams({
+          ...remaining,
+          csrfToken,
+          callbackUrl: safeCallbackUrl,
+          json: String(true),
+          resetUrl: safeResetUrl,
+        }),
+      },
+      requestInit
+    );
+    if (
+      data?.ok &&
+      redirect &&
+      requestInit?.credentials === 'include' &&
+      isSupportingReturn
+    ) {
+      reloadPage();
       return;
     }
 
     // check for MFA stuff
     if (
       data?.status === 401 &&
+      data.data != null &&
+      typeof data.data === 'object' &&
       'scope' in data.data &&
       (redirect || !isSupportingReturn)
     ) {
@@ -570,8 +740,7 @@ export default class Authorizer {
 
       if (!error) {
         const url = sanitizeRedirectUrl(data?.data?.url ?? safeCallbackUrl);
-        window.location.href = url;
-        if (url.includes('#')) window.location.reload();
+        navigateTo(url);
         return;
       }
     }
@@ -581,8 +750,7 @@ export default class Authorizer {
       const url = sanitizeRedirectUrl(candidate, {
         allowExternalOrigin: !isSupportingReturn && Boolean(data?.data?.url),
       });
-      window.location.href = url;
-      if (url.includes('#')) window.location.reload();
+      navigateTo(url);
       return;
     }
 
@@ -592,7 +760,10 @@ export default class Authorizer {
       await this.initialize();
       await this.getSession({ event: 'storage' });
     }
-    const providerData = data?.data as Record<string, unknown> | undefined;
+    const providerData =
+      data?.data != null && typeof data.data === 'object'
+        ? (data.data as Record<string, unknown>)
+        : undefined;
     const shouldIncludeData =
       !!providerData && Object.keys(providerData).some((key) => key !== 'url');
 
@@ -632,25 +803,14 @@ export default class Authorizer {
       init,
       email,
       auth,
-      callbackUrl = window.location.href,
+      callbackUrl = getDefaultHref(),
     } = options;
 
-    if (baseUrl) {
-      this.baseUrl = baseUrl;
-    }
-
-    if (auth) {
-      if (auth.requestInit) {
-        this.requestInit = auth.requestInit;
-      }
-      if (auth.state?.baseUrl) {
-        this.baseUrl = auth.state.baseUrl;
-      }
-    }
-
-    if (init) {
-      this.requestInit = init;
-    }
+    const { apiBaseUrl, requestInit } = this.#resolveCallConfig({
+      baseUrl,
+      auth,
+      init,
+    });
 
     const searchParams = new URLSearchParams();
 
@@ -667,14 +827,19 @@ export default class Authorizer {
       searchParams.set('tenantId', tenantId);
     }
 
-    let signUpUrl = fetchUrl ?? `${this.apiBaseUrl}/signup`;
-    if (searchParams.size > 0) {
-      signUpUrl += `?${searchParams}`;
-    }
-    const data = await this.#fetchData(signUpUrl, {
-      method: 'post',
-      body: JSON.stringify({ email, password }),
-    });
+    const signUpUrl = appendSearchParams(
+      fetchUrl ?? `${apiBaseUrl}/signup`,
+      searchParams,
+      apiBaseUrl
+    );
+    const data = await this.#fetchData(
+      signUpUrl,
+      {
+        method: 'post',
+        body: JSON.stringify({ email, password }),
+      },
+      requestInit
+    );
 
     const error = extractErrorParam(data?.url);
 
@@ -683,16 +848,15 @@ export default class Authorizer {
         await this.initialize();
         await this.getSession({ event: 'storage' });
       }
-      if (this.requestInit?.credentials) {
-        window.location.reload();
+      const shouldRedirect = options?.redirect ?? true;
+      if (shouldRedirect && requestInit?.credentials === 'include') {
+        reloadPage();
         return;
       }
 
-      if (options?.redirect ?? true) {
+      if (shouldRedirect) {
         const url = sanitizeRedirectUrl(callbackUrl);
-        window.location.href = url;
-        // If url contains a hash, the browser does not reload the page. We reload manually
-        if (url.includes('#')) window.location.reload();
+        navigateTo(url);
       }
     }
 
@@ -713,29 +877,32 @@ export default class Authorizer {
   }) {
     const { password, fetchUrl, redirect, callbackUrl = '/' } = options;
 
-    this.#configureFetch(options);
+    const { apiBaseUrl, requestInit } = this.#resolveCallConfig(options);
 
-    const resetPasswordUrl =
-      fetchUrl ?? `${this.apiBaseUrl}/auth/reset-password`;
-
-    let resetPasswordWithParams = resetPasswordUrl;
+    const resetPasswordUrl = fetchUrl ?? `${apiBaseUrl}/auth/reset-password`;
 
     const searchParams = new URLSearchParams();
 
     if (redirect === false) {
       searchParams.set('json', 'true');
     }
-    if (searchParams.size > 0) {
-      resetPasswordWithParams += `?${searchParams}`;
-    }
+    const resetPasswordWithParams = appendSearchParams(
+      resetPasswordUrl,
+      searchParams,
+      apiBaseUrl
+    );
 
-    const data = await this.#sendData(resetPasswordWithParams, {
-      method: 'put',
-      body: JSON.stringify({
-        password,
-        callbackUrl,
-      }),
-    });
+    const data = await this.#sendData(
+      resetPasswordWithParams,
+      {
+        method: 'put',
+        body: JSON.stringify({
+          password,
+          callbackUrl,
+        }),
+      },
+      requestInit
+    );
     if (!data?.ok) {
       throw new Error(await data?.clone().text());
     }
@@ -754,44 +921,73 @@ export default class Authorizer {
   }) {
     const { password, fetchUrl, email, redirect, callbackUrl = '/' } = options;
 
-    this.#configureFetch(options);
+    const { apiBaseUrl, requestInit } = this.#resolveCallConfig(options);
 
-    const resetPasswordUrl =
-      fetchUrl ?? `${this.apiBaseUrl}/auth/reset-password`;
-
-    let resetPasswordWithParams = resetPasswordUrl;
+    const resetPasswordUrl = fetchUrl ?? `${apiBaseUrl}/auth/reset-password`;
 
     const searchParams = new URLSearchParams();
 
     if (redirect === false) {
       searchParams.set('json', 'true');
     }
-    if (searchParams.size > 0) {
-      resetPasswordWithParams += `?${searchParams}`;
-    }
+    const resetPasswordWithParams = appendSearchParams(
+      resetPasswordUrl,
+      searchParams,
+      apiBaseUrl
+    );
 
-    const data = await this.#sendData(resetPasswordWithParams, {
-      method: 'post',
-      body: JSON.stringify({
-        email,
-        password,
-        redirectUrl: resetPasswordUrl,
-        callbackUrl,
-      }),
-    });
+    const data = await this.#sendData(
+      resetPasswordWithParams,
+      {
+        method: 'post',
+        body: JSON.stringify({
+          email,
+          password,
+          redirectUrl: resetPasswordUrl,
+          callbackUrl,
+        }),
+      },
+      requestInit
+    );
     if (!data?.ok) {
       throw new Error(await data?.clone().text());
     }
     if (redirect === false) {
       const json = await data?.json();
-      const { url: urlWithParams } = json;
-      resetPasswordWithParams = `${urlWithParams}&redirect=false`;
-      await this.#sendData(resetPasswordWithParams);
+      const { url: urlWithParams } = json ?? {};
+      if (!urlWithParams) {
+        throw new Error('Missing reset password redirect URL');
+      }
+      const nextUrl = appendSearchParams(
+        urlWithParams,
+        { redirect: 'false' },
+        apiBaseUrl
+      );
+      const step2 = await this.#sendData(nextUrl, undefined, requestInit);
+      if (!step2?.ok) {
+        throw new Error(
+          (await step2?.clone().text?.()) ||
+            `Reset password verification failed (${
+              step2?.status ?? 'network error'
+            })`
+        );
+      }
 
-      return await this.#sendData(resetPasswordWithParams, {
-        method: password ? 'put' : 'post',
-        body: JSON.stringify({ email, password }),
-      });
+      const step3 = await this.#sendData(
+        nextUrl,
+        {
+          method: password ? 'put' : 'post',
+          body: JSON.stringify({ email, password }),
+        },
+        requestInit
+      );
+      if (!step3?.ok) {
+        throw new Error(
+          (await step3?.clone().text?.()) ||
+            `Reset password update failed (${step3?.status ?? 'network error'})`
+        );
+      }
+      return step3;
     }
   }
 
@@ -812,50 +1008,76 @@ export default class Authorizer {
       code,
       fetchUrl,
     } = options ?? {};
-    if (options) {
-      this.#configureFetch(options);
-    }
+    const { apiBaseUrl, requestInit } = this.#resolveCallConfig(options);
     const overrideMethod = options?.init?.method;
     const baseMethod = token ? 'put' : 'post';
+    const normalizedMethod = (overrideMethod ?? baseMethod).toLowerCase();
 
-    const mfaUrl = fetchUrl ?? `${this.apiBaseUrl}/auth/mfa`;
+    const mfaUrl = fetchUrl ?? `${apiBaseUrl}/auth/mfa`;
     const init: RequestInit = {
-      method: overrideMethod ?? baseMethod,
+      method: normalizedMethod,
     };
-    if (init.method === 'put') {
+    if (normalizedMethod === 'put') {
       init.body = JSON.stringify({ token, scope, method, code });
-    } else if (init.method === 'post') {
+    } else if (normalizedMethod === 'post') {
       init.body = JSON.stringify({ method, scope });
     }
     if (options?.remove) {
       init.method = 'delete';
     }
-    const res = await this.#fetchData(mfaUrl, init);
+    const res = await this.#fetchData(mfaUrl, init, requestInit);
     return res;
   }
 
-  #configureFetch(params: {
+  #resolveCallConfig(params?: {
     baseUrl?: string;
+    basePath?: string;
     auth?: Authorizer | PartialAuthorizer;
     init?: RequestInit;
-  }) {
-    const { baseUrl, init, auth } = params;
-    if (baseUrl) {
-      this.baseUrl = baseUrl;
+  }): { apiBaseUrl: string; requestInit?: RequestInit } {
+    let effectiveBaseUrl = this.baseUrl;
+    let effectiveBasePath = this.state.basePath;
+    let effectiveInit: RequestInit | undefined = this.requestInit;
+
+    if (params?.basePath) {
+      effectiveBasePath = parseBasePath(params.basePath);
+    }
+    if (params?.baseUrl) {
+      effectiveBaseUrl = parseUrl(params.baseUrl).origin;
+    }
+    if (params?.auth) {
+      if (params.auth.requestInit) {
+        effectiveInit = params.auth.requestInit;
+      }
+      if (params.auth.state?.baseUrl) {
+        effectiveBaseUrl = parseUrl(params.auth.state.baseUrl).origin;
+      }
+      if (
+        'basePath' in (params.auth.state ?? {}) &&
+        typeof (params.auth.state as { basePath?: unknown }).basePath ===
+          'string'
+      ) {
+        effectiveBasePath = parseBasePath(
+          (params.auth.state as { basePath: string }).basePath
+        );
+      }
+    }
+    if (params?.init) {
+      if (effectiveInit) {
+        effectiveInit = {
+          ...effectiveInit,
+          ...params.init,
+          headers: mergeHeaders(effectiveInit.headers, params.init.headers),
+        };
+      } else {
+        effectiveInit = params.init;
+      }
     }
 
-    if (auth) {
-      if (auth.requestInit) {
-        this.requestInit = auth.requestInit;
-      }
-      if (auth.state?.baseUrl) {
-        this.baseUrl = auth.state.baseUrl;
-      }
-    }
-
-    if (init) {
-      this.requestInit = init;
-    }
+    return {
+      apiBaseUrl: `${effectiveBaseUrl}${effectiveBasePath}`,
+      requestInit: effectiveInit,
+    };
   }
 }
 export interface InternalUrl {
@@ -871,26 +1093,42 @@ export interface InternalUrl {
   toString: () => string;
 }
 
-function parseUrl(url?: string): InternalUrl {
-  let defaultUrl = new URL('http://localhost:3000');
-  if (typeof window !== 'undefined') {
-    defaultUrl = new URL(`${window.location.origin}/api`);
+export function parseBasePath(basePath?: string): string {
+  if (!basePath) {
+    return '/api';
+  }
+  if (/^https?:\/\//i.test(basePath)) {
+    const pathname = new URL(basePath).pathname.replace(/\/+$/, '');
+    return pathname || '/api';
+  }
+  const normalized = basePath.startsWith('/') ? basePath : `/${basePath}`;
+  const trimmed = normalized.replace(/\/+$/, '');
+  return trimmed || '/api';
+}
+
+export function parseUrl(url?: string): InternalUrl {
+  const defaultUrl = new URL(`${getDefaultOrigin()}/api`);
+
+  let parsed: URL;
+  if (!url) {
+    parsed = defaultUrl;
+  } else if (url.startsWith('/')) {
+    parsed = new URL(url, defaultUrl.origin);
+  } else if (!/^https?:\/\//i.test(url)) {
+    parsed = new URL(`https://${url}`);
+  } else {
+    parsed = new URL(url);
   }
 
-  if (url && !url.startsWith('http')) {
-    url = `https://${url}`;
-  }
+  const path = (
+    parsed.pathname === '/' ? defaultUrl.pathname : parsed.pathname
+  ).replace(/\/+$/, '');
 
-  const _url = new URL(url ?? defaultUrl);
-  const path = (_url.pathname === '/' ? defaultUrl.pathname : _url.pathname)
-    // Remove trailing slash
-    .replace(/\/$/, '');
-
-  const base = `${_url.origin}${path}`;
+  const base = `${parsed.origin}${path}`;
 
   return {
-    origin: _url.origin,
-    host: _url.host,
+    origin: parsed.origin,
+    host: parsed.host,
     path,
     base,
     toString: () => base,

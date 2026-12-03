@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { URLSearchParams } from 'url';
 
-import Authorizer from './Authorizer';
+import Authorizer, { parseBasePath, parseUrl } from './Authorizer';
 import { broadcast } from './broadcast';
 import { PartialAuthorizer } from './types';
 
@@ -57,7 +57,7 @@ describe('Authorizer', () => {
           Promise.resolve(mockResponse(credResponse))
         )
         .mockImplementationOnce(() =>
-          Promise.resolve(mockResponse(credResponse))
+          Promise.resolve(mockResponse({ csrfToken: 'csrf-1' }))
         )
         .mockImplementationOnce(() =>
           Promise.resolve(mockResponse({ url: redirectUrl }))
@@ -82,7 +82,7 @@ describe('Authorizer', () => {
           Promise.resolve(mockResponse(credResponse))
         )
         .mockImplementationOnce(() =>
-          Promise.resolve(mockResponse(credResponse))
+          Promise.resolve(mockResponse({ csrfToken: 'csrf-1' }))
         )
         .mockImplementationOnce(() =>
           Promise.resolve(mockResponse({ url: redirectUrl }))
@@ -119,7 +119,7 @@ describe('Authorizer', () => {
           Promise.resolve(mockResponse(credResponse))
         )
         .mockImplementationOnce(() =>
-          Promise.resolve(mockResponse(credResponse))
+          Promise.resolve(mockResponse({ csrfToken: 'csrf-1' }))
         )
         .mockImplementationOnce(() =>
           Promise.resolve(mockResponse({ url: redirectUrl }))
@@ -139,7 +139,7 @@ describe('Authorizer', () => {
           Promise.resolve(mockResponse(credResponse))
         )
         .mockImplementationOnce(() =>
-          Promise.resolve(mockResponse(credResponse))
+          Promise.resolve(mockResponse({ csrfToken: 'csrf-1' }))
         )
         .mockImplementationOnce(() =>
           Promise.resolve(mockResponse({ url: 'javascript:alert(1)' }))
@@ -162,7 +162,7 @@ describe('Authorizer', () => {
           Promise.resolve(mockResponse(credResponse))
         )
         .mockImplementationOnce(() =>
-          Promise.resolve(mockResponse(credResponse))
+          Promise.resolve(mockResponse({ csrfToken: 'csrf-1' }))
         )
         .mockImplementationOnce(() =>
           Promise.resolve(mockResponse({ url: 'javascript:alert(1)' }))
@@ -170,6 +170,24 @@ describe('Authorizer', () => {
 
       await authorizer.signIn('google');
       expect(window.location.href).toBe('/');
+    });
+
+    it('should fail fast when CSRF token fetch fails instead of sending csrfToken=undefined (#1062)', async () => {
+      fetchMock
+        .mockImplementationOnce(() =>
+          Promise.resolve(
+            mockResponse({ credentials: { type: 'credentials' } })
+          )
+        )
+        .mockImplementationOnce(() => Promise.resolve(mockResponse({})));
+
+      const res = await authorizer.signIn('credentials', {
+        email: 'a',
+        password: 'b',
+        redirect: false,
+      });
+      expect(res?.error).toBe('Failed to obtain CSRF token');
+      expect(fetchMock).toHaveBeenCalledTimes(2);
     });
 
     it('should throw on failed sign-in', async () => {
@@ -184,7 +202,7 @@ describe('Authorizer', () => {
       const fakeResponse = {};
       fetchMock
         .mockImplementationOnce(() =>
-          Promise.resolve(mockResponse(fakeResponse))
+          Promise.resolve(mockResponse({ csrfToken: 'csrf-1' }))
         )
         .mockImplementationOnce(() =>
           Promise.resolve(mockResponse(fakeResponse))
@@ -200,7 +218,9 @@ describe('Authorizer', () => {
 
     it('should block external and javascript: callbackUrl on signOut', async () => {
       fetchMock
-        .mockImplementationOnce(() => Promise.resolve(mockResponse({})))
+        .mockImplementationOnce(() =>
+          Promise.resolve(mockResponse({ csrfToken: 'csrf-1' }))
+        )
         .mockImplementationOnce(() =>
           Promise.resolve(mockResponse({ url: '//evil.example/phish' }))
         );
@@ -353,7 +373,7 @@ describe('Authorizer', () => {
       expect(window.location.href).toBe('/');
     });
 
-    it('should handle auth override with baseUrl and requestInit', async () => {
+    it('should handle auth override with baseUrl and requestInit without mutating singleton (#1062)', async () => {
       mockFetchResponse({ token: 'abc' });
 
       const partialAuth: PartialAuthorizer = {
@@ -367,11 +387,17 @@ describe('Authorizer', () => {
         auth: partialAuth,
       });
 
-      expect(authorizer.baseUrl).toBe('http://custom');
-      expect(fetchMock).toHaveBeenCalled();
+      expect(authorizer.baseUrl).toBe('http://localhost');
+      expect(fetchMock).toHaveBeenCalledWith(
+        'http://custom/api/signup',
+        expect.any(Object)
+      );
+      const sentHeaders = fetchMock.mock.calls[0][1].headers as Headers;
+      expect(sentHeaders.get('x-test')).toBe('1');
+      expect(sentHeaders.get('content-type')).toBe('application/json');
     });
 
-    it('should handle init override', async () => {
+    it('should merge init override headers with default Content-Type (#1062)', async () => {
       mockFetchResponse({ token: 'abc' });
 
       await authorizer.signUp({
@@ -380,12 +406,24 @@ describe('Authorizer', () => {
         init: { headers: { Authorization: 'Bearer xyz' } },
       });
 
-      expect(fetchMock).toHaveBeenCalledWith(
-        expect.anything(),
-        expect.objectContaining({
-          headers: { Authorization: 'Bearer xyz' },
-        })
-      );
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      const sentHeaders = fetchMock.mock.calls[0][1].headers as Headers;
+      expect(sentHeaders.get('authorization')).toBe('Bearer xyz');
+      expect(sentHeaders.get('content-type')).toBe('application/json');
+    });
+
+    it('should honor redirect: false even when credentials: include is set (#1062)', async () => {
+      mockFetchResponse({ token: 'abc' });
+      authorizer.requestInit = { credentials: 'include' };
+
+      const result = await authorizer.signUp({
+        email: 'joe@a.com',
+        password: 'pw',
+        redirect: false,
+      });
+
+      expect(window.location.reload).not.toHaveBeenCalled();
+      expect(result).toEqual({ data: { token: 'abc' }, error: null });
     });
 
     it('should parse error from redirect URL', async () => {
@@ -572,7 +610,7 @@ describe('Authorizer', () => {
       expect(authorizer.state.loading).toBe(false);
     });
 
-    it('should respect params like baseUrl and init', async () => {
+    it('should respect per-call baseUrl and init without mutating singleton (#1062)', async () => {
       const mockSession = { token: 'abc', user: { id: '1' } };
       const customBaseUrl = 'http://custom';
       const customInit = { headers: { 'X-Test': '1' } };
@@ -585,8 +623,41 @@ describe('Authorizer', () => {
 
       await authorizer.getSession({ baseUrl: customBaseUrl, init: customInit });
 
-      expect(authorizer.baseUrl).toBe(customBaseUrl);
-      expect(authorizer.requestInit).toBe(customInit);
+      expect(authorizer.baseUrl).toBe('https://example.com');
+      expect(authorizer.requestInit).toBeUndefined();
+      expect(fetchMock).toHaveBeenCalledWith(
+        'http://custom/api/auth/session',
+        expect.any(Object)
+      );
+      const sentHeaders = fetchMock.mock.calls[0][1].headers as Headers;
+      expect(sentHeaders.get('x-test')).toBe('1');
+    });
+
+    it('should deduplicate concurrent getSession calls (#1062)', async () => {
+      const mockSession = { token: 'abc', user: { id: '1' } };
+      fetchMock.mockImplementationOnce(
+        () =>
+          new Promise((resolve) =>
+            setTimeout(
+              () =>
+                resolve({
+                  ok: true,
+                  clone: () => ({ ok: true }),
+                  json: async () => mockSession,
+                }),
+              10
+            )
+          )
+      );
+
+      const [first, second] = await Promise.all([
+        authorizer.getSession(),
+        authorizer.getSession(),
+      ]);
+
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(first).toEqual({ ...mockSession, loading: false });
+      expect(second).toEqual({ ...mockSession, loading: false });
     });
   });
 
@@ -681,7 +752,9 @@ describe('Authorizer', () => {
         }),
       });
 
-      expect(fetchMock.mock.calls[1][0]).toContain('/reset-password');
+      expect(fetchMock.mock.calls[1][0]).toBe(
+        'https://example.com/api/auth/reset-password?redirect=false'
+      );
       expect(fetchMock.mock.calls[2][1]).toMatchObject({
         method: 'put',
         body: JSON.stringify({
@@ -689,6 +762,29 @@ describe('Authorizer', () => {
           password: '123',
         }),
       });
+    });
+
+    it('throws when step 2 or step 3 fails in non-redirect mode (#1062)', async () => {
+      fetchMock
+        .mockResolvedValueOnce(
+          mockResponse({
+            url: 'https://example.com/api/auth/reset-password?token=abc',
+          })
+        )
+        .mockResolvedValueOnce({
+          ok: false,
+          status: 400,
+          clone: () => ({ text: async () => 'Invalid reset token' }),
+        });
+
+      await expect(
+        authorizer.resetPassword({
+          email: 'user@example.com',
+          password: '123',
+          redirect: false,
+          fetchUrl: 'https://example.com/api/auth/reset-password',
+        })
+      ).rejects.toThrow('Invalid reset token');
     });
     it('should call only the initial reset-password endpoint for redirect=true', async () => {
       fetchMock.mockResolvedValueOnce(
@@ -722,6 +818,89 @@ describe('Authorizer', () => {
           callbackUrl: '/',
         }),
       });
+    });
+  });
+
+  describe('parseUrl, parseBasePath, mfa, and error edge cases (#1062)', () => {
+    it('preserves relative basePath instead of parsing first segment as hostname', () => {
+      expect(parseBasePath('/custom/api')).toBe('/custom/api');
+      expect(parseBasePath('/custom/api/')).toBe('/custom/api');
+      expect(parseUrl('/custom/api').path).toBe('/custom/api');
+      expect(parseUrl('/custom/api').origin).toBe('http://localhost:3000');
+
+      const a = new Authorizer({ basePath: '/custom/api' });
+      expect(a.state.basePath).toBe('/custom/api');
+      expect(a.apiBaseUrl).toBe('http://localhost:3000/custom/api');
+    });
+
+    it('normalizes uppercase HTTP method in mfa() so request body is preserved', async () => {
+      fetchMock.mockResolvedValueOnce(mockResponse({ ok: true }));
+
+      await authorizer.mfa({
+        token: 'tok-1',
+        code: '123456',
+        init: { method: 'PUT', headers: { 'X-Mfa': '1' } },
+      });
+
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      const [, init] = fetchMock.mock.calls[0];
+      expect(init.method).toBe('put');
+      expect(JSON.parse(init.body)).toMatchObject({
+        token: 'tok-1',
+        code: '123456',
+      });
+      expect((init.headers as Headers).get('x-mfa')).toBe('1');
+    });
+
+    it('handles non-V8 SyntaxError, null JSON, relative URLs, and HTML 500s cleanly', async () => {
+      // Null JSON response must not crash Object.keys(null)
+      fetchMock.mockResolvedValueOnce(mockResponse(null));
+      expect(
+        await authorizer.getProviders('/api/auth/providers')
+      ).toBeUndefined();
+
+      // Firefox-style SyntaxError text + relative URL must not crash new URL(url)
+      fetchMock.mockResolvedValueOnce({
+        ok: true,
+        json: async () => {
+          throw new SyntaxError('JSON.parse: unexpected character at line 1');
+        },
+        clone: () => ({ text: async () => 'plain error text' }),
+      });
+      const res = await authorizer.getProviders('/api/auth/providers');
+      expect(res).toEqual({
+        url: 'http://localhost:3000/api/auth/providers?error=plain+error+text',
+      });
+
+      // HTML 500 on #fetchFormData + caller header preservation + primitive 401 data.data
+      fetchMock
+        .mockResolvedValueOnce(
+          mockResponse({ credentials: { type: 'credentials' } })
+        )
+        .mockResolvedValueOnce(mockResponse({ csrfToken: 'csrf-1' }))
+        .mockResolvedValueOnce({
+          ok: false,
+          status: 500,
+          url: '',
+          headers: new Headers({ 'content-type': 'text/html' }),
+          text: async () => '<html>Server Error</html>',
+          clone: () => ({ text: async () => '<html>Server Error</html>' }),
+        });
+
+      const signInRes = await authorizer.signIn('credentials', {
+        email: 'a@b.com',
+        password: 'pw',
+        redirect: false,
+        init: { headers: { 'X-Custom': 'keep-me' } },
+      });
+      expect(signInRes?.ok).toBe(false);
+      expect(signInRes?.status).toBe(500);
+      expect(signInRes?.error).toBe('<html>Server Error</html>');
+      const formHeaders = fetchMock.mock.calls[4][1].headers as Headers;
+      expect(formHeaders.get('x-custom')).toBe('keep-me');
+      expect(formHeaders.get('content-type')).toBe(
+        'application/x-www-form-urlencoded'
+      );
     });
   });
 });
