@@ -125,13 +125,11 @@ export class Server {
    * Return a db object that can be used to talk to the database
    * Does not have a context by default
    */
-  get db(): pg.Pool & { clearConnections: () => void } {
+  get db(): pg.Pool & { clearConnections: () => Promise<void> } {
     const pool = this.#manager.getConnection(this.#config, true);
 
     return Object.assign(pool, {
-      clearConnections: () => {
-        this.#manager.clear(this.#config);
-      },
+      clearConnections: () => this.#manager.clear(this.#config),
     });
   }
 

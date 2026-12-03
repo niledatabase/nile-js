@@ -6,9 +6,9 @@ const properties = [
   'connections',
   'clear',
   'cleared',
+  'evict',
   'getConnection',
-  'poolWatcher',
-  'poolWatcherFn',
+  'maxPools',
 ];
 describe('db', () => {
   it('has expected properties', () => {

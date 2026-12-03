@@ -8,6 +8,8 @@ import { assertValidUUID } from '../utils/uuid';
 
 import { PoolContext, PoolWithLogger } from './PoolWithLogger';
 
+const DEFAULT_IDLE_TIMEOUT_MS = 30_000;
+
 class NileDatabase {
   pool: pg.Pool;
   tenantId?: undefined | null | string;
@@ -16,14 +18,20 @@ class NileDatabase {
   logger: Loggable;
   timer: NodeJS.Timeout | undefined;
   config: PoolConfig;
+  private isShuttingDown = false;
+  private shutdownPromise: Promise<void> | null = null;
+  private onEvict?: (id: string) => void;
+
   constructor(
     config: NilePoolConfig,
     logger: LogReturn,
     id: string,
-    dbContext?: PoolContext
+    dbContext?: PoolContext,
+    onEvict?: (id: string) => void
   ) {
     this.logger = logger('[NileInstance]');
     this.id = id;
+    this.onEvict = onEvict;
     this.tenantId = assertValidUUID(dbContext?.tenantId, 'tenantId');
     this.userId = assertValidUUID(dbContext?.userId, 'userId');
 
@@ -33,13 +41,15 @@ class NileDatabase {
       );
     }
 
-    const poolConfig = {
+    const poolConfig: NilePoolConfig = {
       min: 0,
       max: 10,
-      idleTimeoutMillis: 30000,
+      idleTimeoutMillis: DEFAULT_IDLE_TIMEOUT_MS,
       ...config,
     };
-    const { afterCreate, ...remaining } = poolConfig;
+    const remaining: PoolConfig = { ...poolConfig };
+    delete (remaining as NilePoolConfig).afterCreate;
+    delete (remaining as NilePoolConfig).maxPools;
 
     this.config = remaining;
 
@@ -52,59 +62,90 @@ class NileDatabase {
       userId: this.userId,
     });
 
-    if (typeof afterCreate === 'function') {
-      this.logger.warn(
-        'Providing an pool configuration will stop automatic tenant context setting.'
-      );
-    }
-
     // start the timer for cleanup
     this.startTimeout();
     this.pool.on('connect', () => {
       this.logger.debug(`pool connected ${this.id}`);
       this.startTimeout();
     });
+    // pg-pool already discards errored individual clients; log without tearing down the pool
     this.pool.on('error', (err) => {
-      clearTimeout(this.timer);
-      this.logger.info(`pool ${this.id} failed`, {
+      this.logger.info(`pool ${this.id} idle client error`, {
         message: err.message,
         stack: err.stack,
       });
-      evictPool(this.id);
-    });
-    this.pool.on('release', (destroy) => {
-      if (destroy) {
-        clearTimeout(this.timer);
-        evictPool(this.id);
-        this.logger.debug(`destroying pool ${this.id}`);
-      }
     });
   }
 
+  get shuttingDown(): boolean {
+    return this.isShuttingDown;
+  }
+
+  private getIdleTimeoutMs(): number | null {
+    const raw = this.config.idleTimeoutMillis;
+    if (raw === undefined || raw === null) {
+      return DEFAULT_IDLE_TIMEOUT_MS;
+    }
+    const parsed = Number(raw);
+    if (!Number.isFinite(parsed) || parsed <= 0) {
+      return null;
+    }
+    return parsed;
+  }
+
   startTimeout() {
+    if (this.isShuttingDown) {
+      return;
+    }
     const { debug } = this.logger;
     if (this.timer) {
       clearTimeout(this.timer);
+      this.timer = undefined;
+    }
+    const timeoutMs = this.getIdleTimeoutMs();
+    if (timeoutMs === null) {
+      return;
     }
     this.timer = setTimeout(() => {
       debug(
-        `Pool reached idleTimeoutMillis. ${this.id} evicted after ${
-          Number(this.config.idleTimeoutMillis) ?? 30000
-        }ms`
+        `Pool reached idleTimeoutMillis. ${this.id} evicted after ${timeoutMs}ms`
       );
-      this.pool.end(() => {
-        clearTimeout(this.timer);
+      this.timer = undefined;
+      // Remove from DBManager BEFORE ending the pool so concurrent callers never receive an ending pool
+      if (this.onEvict) {
+        this.onEvict(this.id);
+      } else {
         evictPool(this.id);
-      });
-    }, Number(this.config.idleTimeoutMillis) ?? 30000);
+      }
+      void this.shutdown();
+    }, timeoutMs);
+    this.timer.unref?.();
   }
-  shutdown() {
+
+  shutdown(): Promise<void> {
+    if (this.shutdownPromise) {
+      return this.shutdownPromise;
+    }
+    this.isShuttingDown = true;
     const { debug } = this.logger;
     debug(`attempting to shut down ${this.id}`);
-    clearTimeout(this.timer);
-    this.pool.end(() => {
-      debug(`${this.id} has been shut down`);
-    });
+    if (this.timer) {
+      clearTimeout(this.timer);
+      this.timer = undefined;
+    }
+    this.shutdownPromise = Promise.resolve()
+      .then(() => this.pool.end())
+      .then(() => {
+        debug(`${this.id} has been shut down`);
+      })
+      .catch((err: unknown) => {
+        debug(
+          `error shutting down ${this.id}: ${
+            err instanceof Error ? err.message : String(err)
+          }`
+        );
+      });
+    return this.shutdownPromise;
   }
 }
 
