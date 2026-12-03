@@ -46,6 +46,7 @@ export function useMe(props?: HookProps): User | null {
           init,
           baseUrl,
           basePath,
+          fetchUrl,
         });
         if (!res.ok) {
           throw new Error(`Failed to fetch user (${res.status})`);

@@ -113,6 +113,7 @@ export type GetSessionParams = CtxOrReq & {
   triggerEvent?: boolean;
   broadcast?: boolean;
   baseUrl?: string;
+  basePath?: string;
   init?: RequestInit;
 };
 type BaseFetchOptions = {
@@ -418,19 +419,25 @@ export default class Authorizer {
             typeof fallbackClone?.text === 'function'
               ? await fallbackClone.text()
               : '';
-          if (!res.ok) {
-            const errorUrl = resolveUrl(url);
-            if (text) {
-              errorUrl.searchParams.set('error', text);
-            }
+          if (res.ok) {
+            const resolvedUrl = res.url || filledUrl;
             return {
-              data: { url: errorUrl.toString() } as unknown as T,
+              data: { url: resolvedUrl } as unknown as T,
               status: res.status,
               ok: res.ok,
-              url: res.url || errorUrl.toString(),
+              url: resolvedUrl,
             };
           }
-          return undefined;
+          const errorUrl = resolveUrl(url);
+          if (text) {
+            errorUrl.searchParams.set('error', text);
+          }
+          return {
+            data: { url: errorUrl.toString() } as unknown as T,
+            status: res.status,
+            ok: res.ok,
+            url: res.url || errorUrl.toString(),
+          };
         }
         throw parseError;
       }
@@ -461,13 +468,16 @@ export default class Authorizer {
   }
 
   async getSession(params?: GetSessionParams): Promise<NonErrorSession> {
-    const hasCustomCallConfig = Boolean(params?.baseUrl || params?.init);
+    const hasCustomCallConfig = Boolean(
+      params?.baseUrl || params?.basePath || params?.init
+    );
     if (!hasCustomCallConfig && this.status === State.SESSION) {
       return this.#inFlightSession ?? this.state.session ?? null;
     }
 
     const { apiBaseUrl, requestInit } = this.#resolveCallConfig({
       baseUrl: params?.baseUrl,
+      basePath: params?.basePath,
       init: params?.init,
     });
 
@@ -568,7 +578,12 @@ export default class Authorizer {
       init,
     } = options ?? {};
     const safeCallbackUrl = sanitizeRedirectUrl(callbackUrl);
-    const { apiBaseUrl, requestInit } = this.#resolveCallConfig({
+    const {
+      apiBaseUrl,
+      baseUrl: effectiveBaseUrl,
+      basePath: effectiveBasePath,
+      requestInit,
+    } = this.#resolveCallConfig({
       baseUrl,
       basePath,
       auth,
@@ -616,7 +631,16 @@ export default class Authorizer {
       return undefined as R extends true ? undefined : SignOutResponse;
     }
 
-    await this.getSession({ event: 'storage', broadcast: false });
+    await this.getSession({
+      event: 'storage',
+      broadcast: false,
+      baseUrl: effectiveBaseUrl !== this.baseUrl ? effectiveBaseUrl : undefined,
+      basePath:
+        effectiveBasePath !== this.state.basePath
+          ? effectiveBasePath
+          : undefined,
+      init: requestInit !== this.requestInit ? requestInit : undefined,
+    });
 
     return res?.data as R extends true ? undefined : SignOutResponse;
   }
@@ -654,7 +678,12 @@ export default class Authorizer {
     const safeCallbackUrl = sanitizeRedirectUrl(callbackUrl);
     const safeResetUrl = sanitizeRedirectUrl(resetUrl);
 
-    const { apiBaseUrl, requestInit } = this.#resolveCallConfig({
+    const {
+      apiBaseUrl,
+      baseUrl: effectiveBaseUrl,
+      basePath: effectiveBasePath,
+      requestInit,
+    } = this.#resolveCallConfig({
       baseUrl,
       auth,
       init,
@@ -758,7 +787,16 @@ export default class Authorizer {
 
     if (data?.ok) {
       await this.initialize();
-      await this.getSession({ event: 'storage' });
+      await this.getSession({
+        event: 'storage',
+        baseUrl:
+          effectiveBaseUrl !== this.baseUrl ? effectiveBaseUrl : undefined,
+        basePath:
+          effectiveBasePath !== this.state.basePath
+            ? effectiveBasePath
+            : undefined,
+        init: requestInit !== this.requestInit ? requestInit : undefined,
+      });
     }
     const providerData =
       data?.data != null && typeof data.data === 'object'
@@ -806,7 +844,12 @@ export default class Authorizer {
       callbackUrl = getDefaultHref(),
     } = options;
 
-    const { apiBaseUrl, requestInit } = this.#resolveCallConfig({
+    const {
+      apiBaseUrl,
+      baseUrl: effectiveBaseUrl,
+      basePath: effectiveBasePath,
+      requestInit,
+    } = this.#resolveCallConfig({
       baseUrl,
       auth,
       init,
@@ -846,7 +889,16 @@ export default class Authorizer {
     if (!error) {
       if (data) {
         await this.initialize();
-        await this.getSession({ event: 'storage' });
+        await this.getSession({
+          event: 'storage',
+          baseUrl:
+            effectiveBaseUrl !== this.baseUrl ? effectiveBaseUrl : undefined,
+          basePath:
+            effectiveBasePath !== this.state.basePath
+              ? effectiveBasePath
+              : undefined,
+          init: requestInit !== this.requestInit ? requestInit : undefined,
+        });
       }
       const shouldRedirect = options?.redirect ?? true;
       if (shouldRedirect && requestInit?.credentials === 'include') {
@@ -1034,17 +1086,17 @@ export default class Authorizer {
     basePath?: string;
     auth?: Authorizer | PartialAuthorizer;
     init?: RequestInit;
-  }): { apiBaseUrl: string; requestInit?: RequestInit } {
+  }): {
+    apiBaseUrl: string;
+    baseUrl: string;
+    basePath: string;
+    requestInit?: RequestInit;
+  } {
     let effectiveBaseUrl = this.baseUrl;
     let effectiveBasePath = this.state.basePath;
     let effectiveInit: RequestInit | undefined = this.requestInit;
 
-    if (params?.basePath) {
-      effectiveBasePath = parseBasePath(params.basePath);
-    }
-    if (params?.baseUrl) {
-      effectiveBaseUrl = parseUrl(params.baseUrl).origin;
-    }
+    // Apply auth object first, then explicit per-call overrides so callers win.
     if (params?.auth) {
       if (params.auth.requestInit) {
         effectiveInit = params.auth.requestInit;
@@ -1062,6 +1114,12 @@ export default class Authorizer {
         );
       }
     }
+    if (params?.basePath) {
+      effectiveBasePath = parseBasePath(params.basePath);
+    }
+    if (params?.baseUrl) {
+      effectiveBaseUrl = parseUrl(params.baseUrl).origin;
+    }
     if (params?.init) {
       if (effectiveInit) {
         effectiveInit = {
@@ -1076,6 +1134,8 @@ export default class Authorizer {
 
     return {
       apiBaseUrl: `${effectiveBaseUrl}${effectiveBasePath}`,
+      baseUrl: effectiveBaseUrl,
+      basePath: effectiveBasePath,
       requestInit: effectiveInit,
     };
   }

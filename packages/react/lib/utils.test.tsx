@@ -78,4 +78,20 @@ describe('componentFetch and usePrefetch (#1063)', () => {
     expect(urls).toContain('https://app.example.com/api/auth/csrf');
     expect(urls).not.toContain('https://app.example.com/api/custom-signup');
   });
+
+  it('does not double-prefix custom relative fetchUrl passed via props', async () => {
+    const fetchMock = jest.fn().mockResolvedValue({ ok: true });
+    global.fetch = fetchMock as unknown as typeof fetch;
+
+    await componentFetch('/custom/api/me', undefined, {
+      baseUrl: 'https://app.example.com',
+      basePath: '/api',
+      fetchUrl: '/custom/api/me',
+    });
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/custom/api/me',
+      expect.any(Object)
+    );
+  });
 });

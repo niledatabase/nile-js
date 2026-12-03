@@ -53,6 +53,10 @@ export function SSOButton({
   const handleClick = async (
     e: React.MouseEvent<HTMLButtonElement, MouseEvent>
   ) => {
+    if (loading || disabled) {
+      e.preventDefault();
+      return;
+    }
     const res = await signIn(provider, {
       callbackUrl,
       init,
@@ -93,6 +97,7 @@ export function SSOButton({
     return (
       <Slot
         {...props}
+        aria-disabled={loading || disabled || undefined}
         data-slot={dataSlot}
         className={cn(
           buttonVariants({ variant, size, className }),

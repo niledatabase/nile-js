@@ -97,4 +97,47 @@ describe('withNileContext', () => {
     expect(ctx.getLastUsed().tenantId).toBeUndefined();
     expect(ctx.getLastUsed().headers.get('cookie')).toBeNull();
   });
+
+  it('preserves intra-call ctx.set mutations across nested withNileContext calls on the same imperative scoped handle', async () => {
+    const scopedConfig = {
+      isScoped: true,
+      skipDefaultExtensions: true,
+      context: {
+        headers: new Headers(),
+        tenantId: 'tenant-1',
+        userId: undefined,
+      },
+    } as unknown as Config;
+
+    const otherScopedConfig = {
+      isScoped: true,
+      skipDefaultExtensions: true,
+      context: {
+        headers: new Headers({ cookie: 'other=1' }),
+        tenantId: 'tenant-2',
+        userId: undefined,
+      },
+    } as unknown as Config;
+
+    await withNileContext(scopedConfig, async () => {
+      // Simulate obtainCsrf setting a CSRF cookie inside signIn()
+      ctx.set({ headers: new Headers({ cookie: 'nile.csrf-token=tok123' }) });
+
+      // Nested call on the SAME scoped handle (e.g. signIn -> callback) must see the CSRF cookie
+      await withNileContext(scopedConfig, async () => {
+        expect(ctx.get().headers.get('cookie')).toBe('nile.csrf-token=tok123');
+      });
+
+      // Nested call on a DIFFERENT scoped handle must still use its own bound context
+      await withNileContext(otherScopedConfig, async () => {
+        expect(ctx.get().tenantId).toBe('tenant-2');
+        expect(ctx.get().headers.get('cookie')).toBe('other=1');
+      });
+    });
+
+    // After outer call completes, mutations sync back to scopedConfig.context
+    expect(scopedConfig.context.headers?.get('cookie')).toBe(
+      'nile.csrf-token=tok123'
+    );
+  });
 });

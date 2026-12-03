@@ -245,7 +245,9 @@ export function SessionProvider(props: SessionProviderProps) {
   const state = useAuthorizerState();
 
   const providedSession =
-    props.session && !isResponse(props.session) ? props.session : undefined;
+    props.session !== undefined && !isResponse(props.session)
+      ? props.session
+      : undefined;
 
   const session =
     state.session === undefined
@@ -253,10 +255,13 @@ export function SessionProvider(props: SessionProviderProps) {
       : state.session ?? null;
 
   React.useEffect(() => {
-    if (props.basePath) {
-      auth.state.basePath = props.basePath;
+    if (props.basePath || props.baseUrl) {
+      auth.configure({
+        basePath: props.basePath,
+        baseUrl: props.baseUrl,
+      });
     }
-    if (props.session && !isResponse(props.session)) {
+    if (props.session !== undefined && !isResponse(props.session)) {
       auth.initialize({ baseUrl: props.baseUrl, session: props.session });
     } else {
       if (!auth.status) {

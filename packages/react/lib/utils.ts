@@ -17,6 +17,7 @@ export type ComponentFetchProps = {
   init?: RequestInit;
   baseUrl?: string;
   basePath?: string;
+  fetchUrl?: string;
 };
 
 function mergeHeaders(...sources: Array<HeadersInit | undefined>): Headers {
@@ -95,10 +96,13 @@ export function componentFetch(
   // if we don't have a FQDN
   let url = fetchUrl;
   const hasExplicitFetchUrl =
-    opts &&
-    typeof opts === 'object' &&
-    'fetchUrl' in opts &&
-    Boolean((opts as { fetchUrl?: string }).fetchUrl);
+    Boolean(props?.fetchUrl) ||
+    Boolean(
+      opts &&
+        typeof opts === 'object' &&
+        'fetchUrl' in opts &&
+        (opts as { fetchUrl?: string }).fetchUrl
+    );
   if (!hasExplicitFetchUrl && fetchUrl.startsWith('/')) {
     const auth: Authorizer | PartialAuthorizer | undefined =
       optsAuth ?? props?.auth;

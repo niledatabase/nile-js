@@ -76,7 +76,7 @@ const EmailSignInButton = ({
 
         onClick?.(e, res as unknown as EmailError & never);
 
-        if (!res || !res.ok || res.error) {
+        if ((redirect === false && !res) || (res && (!res.ok || res.error))) {
           onFailure?.(res as EmailError);
         } else {
           onSent?.();

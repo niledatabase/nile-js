@@ -219,6 +219,60 @@ describe('bindHandleOnRequest', () => {
       expect(factory2).toHaveBeenCalledTimes(1);
     });
   });
+
+  it('only forwards headers added by onRequest without clobbering trusted request headers or returnedInit', async () => {
+    await ctx.run(
+      {
+        headers: new Headers({
+          host: 'evil-client-host',
+          'content-length': '9999',
+          'nile.origin': 'https://spoofed.example',
+          cookie: 'preexisting=1',
+        }),
+      },
+      async () => {
+        const ext = {
+          id: 'onreq-precedence',
+          onRequest: async (_req: Request, c: typeof ctx) => {
+            c.set({
+              headers: new Headers({
+                'x-from-ctx': 'ctx-val',
+                'x-override': 'from-ctx',
+              }),
+            });
+            return {
+              headers: {
+                'x-override': 'from-returned-init',
+              },
+            };
+          },
+        };
+        config.extensions = [jest.fn(() => ext) as unknown as Extension];
+        const handler = bindRunExtensions(mockServer);
+
+        const reqParams = {
+          headers: new Headers({
+            'nile.origin': 'https://trusted.example',
+            cookie: 'incoming=2',
+          }),
+        };
+
+        await handler(ExtensionState.onRequest, config, [reqParams], {
+          request: new Request('https://trusted.example/api/me'),
+        });
+
+        // Trusted request header and hop-by-hop headers must not be polluted by pre-existing ctx headers
+        expect(reqParams.headers.get('nile.origin')).toBe(
+          'https://trusted.example'
+        );
+        expect(reqParams.headers.get('host')).toBeNull();
+        expect(reqParams.headers.get('content-length')).toBeNull();
+        // Newly added ctx header is forwarded, and returnedInit wins on precedence
+        expect(reqParams.headers.get('x-from-ctx')).toBe('ctx-val');
+        expect(reqParams.headers.get('x-override')).toBe('from-returned-init');
+      }
+    );
+  });
 });
 
 describe('buildExtensionConfig', () => {
