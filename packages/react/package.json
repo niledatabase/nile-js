@@ -35,7 +35,7 @@
     "dev:local": "tsup src/index.ts --watch",
     "dev:tailwind": "tailwindcss -i ./.storybook/globals.css -o ./.storybook/output.css --watch",
     "dev": "storybook dev",
-    "lint": "eslint src",
+    "lint": "yarn run -T eslint src",
     "storybook": "yarn build:tailwind && CACHE_DIR=$PWD/.yarn/cache storybook dev -p 6006",
     "test": "yarn jest"
   },

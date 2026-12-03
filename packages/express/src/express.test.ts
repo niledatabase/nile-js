@@ -265,7 +265,7 @@ describe('express extension', () => {
           json: jest.fn(),
           send: jest.fn(),
           end: jest.fn(),
-        } as unknown as ExpressResponse);
+        }) as unknown as ExpressResponse;
 
       // DELETE with JSON body (e.g. MFA removal)
       const deleteReq = {
@@ -380,7 +380,7 @@ describe('express extension', () => {
           originalUrl: '/api/test',
           headers: {},
           body: {},
-        } as unknown as ExpressRequest);
+        }) as unknown as ExpressRequest;
       const makeRes = () =>
         ({
           headersSent: false,
@@ -389,7 +389,7 @@ describe('express extension', () => {
           json: jest.fn(),
           send: jest.fn(),
           end: jest.fn(),
-        } as unknown as ExpressResponse);
+        }) as unknown as ExpressResponse;
 
       // JSON string literal `"ok"` must stay quoted JSON bytes, not be unquoted
       (instance.handlers.GET as jest.Mock).mockResolvedValueOnce(

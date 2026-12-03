@@ -111,7 +111,7 @@ export default function RecoveryCodeForm({
       }
 
       setError("We couldn't verify that recovery code. Please try again.");
-    } catch (cause) {
+    } catch {
       setError('We ran into a problem verifying the code. Please try again.');
     } finally {
       if (!succeeded) {

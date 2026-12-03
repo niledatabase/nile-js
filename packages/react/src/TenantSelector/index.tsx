@@ -219,7 +219,7 @@ function CreateTenant(props: CreateTenantProps) {
         }
         props.onOpenChange?.(false);
 
-        onSuccess && onSuccess(data);
+        onSuccess?.(data);
       },
       onError,
     },

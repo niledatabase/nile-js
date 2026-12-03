@@ -18,20 +18,19 @@ Operational guide and repo-specific gotchas for AI agents and contributors worki
   - `packages/h3` (if present locally as ignored `dist`/`node_modules`) is **not** a tracked workspace package.
 - **Common commands:**
   - Install: `yarn install --immutable`
-  - Build all publishable packages: `yarn build`
+  - Build all publishable packages: `yarn build` (runs topologically via `--topological-dev`)
   - Build packages + Next.js kitchensink: `yarn build:nextjs`
   - Build Storybook: `yarn build:storybook`
-  - Run tests: `yarn test:server`, `yarn test:client`, `yarn test:react`, `yarn test:express`, `yarn test:elysia`
-- **Known test/lint caveats (tracked in `#1065`):**
-  - `yarn lint` currently fails repo-wide (~110 pre-existing errors) and root `tsc --noEmit` fails; lint/typecheck only the files you touch (`yarn eslint <files>`) rather than trying to fix unrelated files.
-  - `packages/nextjs` and `packages/nitro` do not currently have CI test matrix entries in `.github/workflows/test.yaml`.
-  - Integration tests (`test:server`, etc.) run against a shared live Nile database using `NILEDB_*` CI secrets — avoid leaving dirty/mutated fixtures behind.
+  - Lint repo-wide: `yarn lint` (ESLint 9 flat config + Prettier 3, `--max-warnings=0`)
+  - Typecheck repo-wide: `yarn typecheck` (`tsc --noEmit` across root and all workspaces)
+  - Run all unit tests: `yarn test` (or individually: `yarn test:server`, `yarn test:client`, `yarn test:react`, `yarn test:express`, `yarn test:elysia`, `yarn test:nitro`, `yarn test:nextjs`)
+  - Run live-DB integration tests: `yarn test:server:integration` (requires `NILEDB_*` env vars; gated to trusted CI runs so forks/Dependabot PRs don't fail; avoid leaving dirty/mutated fixtures behind)
 
 ## 2. Commits, Git Hooks & Branch Protection
 
 - **Conventional Commits enforced locally and in CI:**
   - `.husky/commit-msg` runs `yarn commitlint --edit $1` (`@commitlint/config-conventional`, max header length 100 chars).
-  - `.husky/pre-commit` runs `yarn lint-staged` (`prettier --write` on `packages/**/**/*.{mjs,js,ts,jsx,tsx}`).
+  - `.husky/pre-commit` runs `yarn lint-staged` (`prettier --write` on `{packages,apps}/**/*.{mjs,js,ts,jsx,tsx}`).
   - Release commits from `lerna version` **must** use `--message "chore(release): %s [skip ci]"`. Lerna's `%s` already includes the `v` prefix (e.g., `v5.3.2`) — using `v%s` produces `vv5.3.2` and fails `commitlint`.
 - **`[skip ci]` trap on PRs:**
   - Do **not** put `[skip ci]` on commits in a PR branch — GitHub Actions skips `pull_request` workflows too, which prevents the required `deploy` check from running and blocks merging.
@@ -46,7 +45,7 @@ Operational guide and repo-specific gotchas for AI agents and contributors worki
 
 ## 3. CI & Vercel Preview Deployments (`.github/workflows/test.yaml`)
 
-- The `deploy` job (`needs: test`) deploys `apps/nextjs-kitchensink` (`vercel.kitchensink.json`) and Storybook (`vercel.storybook.json`) to Vercel and is a **required status check** on `main`.
+- The `deploy` job (`needs: [lint, typecheck, test]`) deploys `apps/nextjs-kitchensink` (`vercel.kitchensink.json`) and Storybook (`vercel.storybook.json`) to Vercel on PRs and is a **required status check** on `main`.
 - **`VERCEL_TOKEN` is stored in GitHub *environment* secrets, NOT repository secrets:**
   - `auto-preview` environment (used for `OWNER`, `MEMBER`, `COLLABORATOR` PRs)
   - `preview` environment (used for external contributor PRs)
@@ -59,9 +58,10 @@ Operational guide and repo-specific gotchas for AI agents and contributors worki
   - Newly created npm Trusted Publisher connections expire after **48 hours** if not validated by a publish run. Keeping `main` and `stable` in one workflow guarantees all 7 connections stay validated.
 - **Tokenless npm OIDC Trusted Publishing + SLSA Provenance:**
   - Publishing to `https://registry.npmjs.org/` uses GitHub Actions OIDC (`permissions: id-token: write`), Node `24.x`, and `npm >= 11.5.1` (checked in the workflow) via `npm publish "./$pkg" --access public --provenance --tag "$TAG"`.
-  - **Do NOT switch back to `lerna publish`:** `lerna@6.6.2` bundles `libnpmpublish@7.1.4` and does not support npm OIDC Trusted Publishing. Keep `npx lerna version` for conventional commits/CHANGELOGs/tags and native `npm publish` for uploading.
+  - **Do NOT switch back to `lerna publish`:** keep `npx lerna version` for conventional commits/CHANGELOGs/tags and native `npm publish --provenance` for npm OIDC Trusted Publishing.
+  - **Prerelease `peerDependencies` sync:** on `main` (`alpha`), `publish.yaml` appends `|| ^<version>` to internal `@niledatabase/*` `peerDependencies` on disk right before `npm publish` (without committing it to git) so alpha prerelease installs don't hit `ERESOLVE` while stable releases keep clean `^5.2.0` / `^5.0.0` bounds.
   - **No `NPM_TOKEN` and no `.npmrc` during the npmjs.org step:** `publish.yaml` runs `rm -f .npmrc` before publishing to npmjs.org, writes `.npmrc` with `NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}` *only* for the GitHub Packages step, and removes `.npmrc` in an `if: always()` cleanup step. Keep `.npmrc` in `.gitignore` so `lerna version` never fails on a dirty working tree or commits credentials.
-  - **Never put `workspace:` specifiers in runtime `dependencies` or `peerDependencies`:** native `npm publish` does not rewrite `workspace:^` the way `yarn npm publish` does. (`packages/elysia` and `packages/express` currently have `"@niledatabase/server": "workspace:^"` only in `devDependencies`; never copy that pattern into `dependencies` or `peerDependencies`.)
+  - **Never put `workspace:` specifiers in runtime `dependencies` or `peerDependencies`:** native `npm publish` does not rewrite `workspace:^` the way `yarn npm publish` does. (`packages/{express,elysia,nextjs,nitro,react}` have internal `workspace:^` entries only in `devDependencies`; never copy that pattern into `dependencies` or `peerDependencies` of publishable packages.)
 - **GitHub Packages `E403 permission_denied: write_package`:**
   - If a single package fails to publish to `npm.pkg.github.com` with `403`, check `https://github.com/orgs/niledatabase/packages/npm/<pkg>/settings` → **Manage Actions access** and ensure `niledatabase/nile-js` has at least **Write** access. (Packages originally created from another repo such as `niledatabase/nad` do not grant `nile-js` access automatically.)
 - **Adding a new publishable package:**
@@ -73,9 +73,9 @@ Operational guide and repo-specific gotchas for AI agents and contributors worki
   - `npm publish --provenance` indexes asynchronously (usually 2–5 minutes before dist-tags and `dist.attestations` / `_npmUser.trustedPublisher` appear on `registry.npmjs.org`).
   - Querying `/@niledatabase/<pkg>/<version>` too early can cause Fastly CDN to cache a temporary `404` — append a cache-buster query param (e.g. `?_=<timestamp>`) when verifying immediately after a run.
 
-## 5. Known Codebase Pitfalls (Open Audit Issues `#1044`–`#1069`)
+## 5. Known Codebase Pitfalls (Remediated in Audit `#1044`–`#1069`)
 
-Check existing issues before refactoring or adding features in these areas:
+Keep these invariants in mind when refactoring or adding features:
 
 - **Proxied HTTP responses (`packages/server`, `packages/nitro`):** Node's `fetch` transparently decompresses response bodies while leaving upstream `content-encoding` / `content-length` headers intact — strip stale encoding/length headers before forwarding responses (see PR #1043, `#1051`).
 - **Per-request & tenant context isolation (`packages/server`, `packages/express`, `packages/elysia`, `packages/nextjs`):** Watch out for module/singleton mutable context (`lastUsedContext`, `#config.context`, process-wide `eventer`) and framework body parsers consuming request streams before forwarding (`#1045`, `#1049`, `#1050`, `#1059`, `#1061`).

@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-/* eslint-disable @typescript-eslint/ban-ts-comment */
+
 // Note about signIn() and signOut() methods:
 //
 // On signIn() and signOut() we pass 'json: true' to request a response in JSON
@@ -179,8 +179,7 @@ export function useSession<R extends boolean>(
   }
 
   const value = React.useContext(SessionContext) as
-    | SessionContextValue<R>
-    | undefined;
+    SessionContextValue<R> | undefined;
 
   if (!value) {
     throw new Error('useSession must be wrapped in a <SessionProvider />');
@@ -251,8 +250,8 @@ export function SessionProvider(props: SessionProviderProps) {
 
   const session =
     state.session === undefined
-      ? providedSession ?? null
-      : state.session ?? null;
+      ? (providedSession ?? null)
+      : (state.session ?? null);
 
   React.useEffect(() => {
     if (props.basePath || props.baseUrl) {

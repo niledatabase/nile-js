@@ -197,7 +197,7 @@ export class Server {
   ): Promise<T | this> {
     const isFn = typeof contextOrFn === 'function';
 
-    const context = isFn ? {} : contextOrFn ?? {};
+    const context = isFn ? {} : (contextOrFn ?? {});
     const fn = isFn ? (contextOrFn as AsyncCallback<this, T>) : maybeFn;
 
     const preserve =

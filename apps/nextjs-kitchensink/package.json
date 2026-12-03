@@ -9,7 +9,7 @@
     "dev": "next dev",
     "build": "yarn generate:snippets && next build",
     "start": "next start",
-    "lint": "eslint ."
+    "lint": "yarn run -T eslint ."
   },
   "dependencies": {
     "@niledatabase/client": "workspace:*",

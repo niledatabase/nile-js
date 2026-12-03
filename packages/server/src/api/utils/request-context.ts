@@ -1,7 +1,6 @@
 import { AsyncLocalStorage } from 'async_hooks';
 
 import { Config } from '../../utils/Config';
-
 import Logger from '../../utils/Logger';
 import { CTX, Context, PartialContext } from '../../types';
 
@@ -271,11 +270,14 @@ function parseCookieHeader(header: string): Record<string, string> {
     .split(';')
     .map((c) => c.trim())
     .filter(Boolean)
-    .reduce((acc, curr) => {
-      const [key, ...val] = curr.split('=');
-      if (key) acc[key] = val.join('=');
-      return acc;
-    }, {} as Record<string, string>);
+    .reduce(
+      (acc, curr) => {
+        const [key, ...val] = curr.split('=');
+        if (key) acc[key] = val.join('=');
+        return acc;
+      },
+      {} as Record<string, string>
+    );
 }
 
 function serializeCookies(cookies: Record<string, string>): string {

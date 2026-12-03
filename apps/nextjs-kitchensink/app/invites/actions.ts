@@ -118,9 +118,8 @@ export async function inviteUser(
 }
 
 export async function setActiveTenant(tenantId: string) {
-  const { tenantId: verifiedTenantId } = await requireTenantMembership(
-    tenantId
-  );
+  const { tenantId: verifiedTenantId } =
+    await requireTenantMembership(tenantId);
   const cooks = await cookies();
   cooks.set('nile.tenant-id', verifiedTenantId, {
     sameSite: 'lax',

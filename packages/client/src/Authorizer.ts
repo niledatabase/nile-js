@@ -406,7 +406,7 @@ export default class Authorizer {
         const errUrl =
           data && typeof data === 'object' && 'url' in data
             ? String((data as { url?: unknown }).url ?? '')
-            : res.url ?? '';
+            : (res.url ?? '');
         return {
           data: data as T,
           status: res.status,

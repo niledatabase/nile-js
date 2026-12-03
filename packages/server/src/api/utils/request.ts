@@ -123,7 +123,7 @@ export default async function request(
       if (bodyStream === request.body) {
         try {
           bodyText = await request.clone().text();
-        } catch (e) {
+        } catch {
           bodyText = await new Response(bodyStream).text();
         }
       } else {
@@ -143,7 +143,7 @@ export default async function request(
           params.body = bodyText;
         }
       }
-    } catch (e) {
+    } catch {
       error('Failed to parse request body');
     }
   }

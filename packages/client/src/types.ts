@@ -16,8 +16,7 @@ export interface SignInResponse {
 }
 
 export type LiteralUnion<T extends U, U = string> =
-  | T
-  | (U & Record<never, never>);
+  T | (U & Record<never, never>);
 export interface SignInOptions extends Record<string, unknown> {
   /**
    * Specify to which URL the user will be redirected after signing in. Defaults to the page URL the sign-in is initiated from.
@@ -30,10 +29,7 @@ export interface SignInOptions extends Record<string, unknown> {
 }
 
 export type SignInAuthorizationParams =
-  | string
-  | string[][]
-  | Record<string, string>
-  | URLSearchParams;
+  string | string[][] | Record<string, string> | URLSearchParams;
 
 export type ProviderType = 'oauth' | 'email' | 'credentials';
 export interface ClientSafeProvider {
@@ -96,12 +92,7 @@ export type ListenerParams = {
 };
 export type Listener = (callback: ListenerParams) => void;
 export type ListenerKeys =
-  | 'basePath'
-  | 'baseUrl'
-  | 'lastSync'
-  | 'getSession'
-  | 'session'
-  | 'loading';
+  'basePath' | 'baseUrl' | 'lastSync' | 'getSession' | 'session' | 'loading';
 
 export type AuthConfig = Config & {
   listenerKeys?: Array<ListenerKeys>;
