@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from 'async_hooks';
 
-import { Config } from '@niledatabase/server/utils/Config';
+import { Config } from '../../utils/Config';
 
 import Logger from '../../utils/Logger';
 import { CTX, Context, PartialContext } from '../../types';

@@ -20,6 +20,10 @@
   "files": [
     "dist"
   ],
+  "sideEffects": false,
+  "engines": {
+    "node": ">=20.0.0"
+  },
   "scripts": {
     "build": "tsup src/index.ts",
     "test": "NODE_OPTIONS=--experimental-vm-modules jest --forceExit"

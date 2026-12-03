@@ -3,6 +3,9 @@
   "license": "MIT",
   "version": "0.0.2",
   "private": true,
+  "engines": {
+    "node": ">=20.0.0"
+  },
   "workspaces": [
     "packages/*",
     "apps/*"
@@ -14,7 +17,6 @@
     "build:nextjs": "yarn workspaces foreach --all --topological-dev run build",
     "start:nextjs": "yarn workspace @niledatabase/nextjs-kitchensink start",
     "lint": "yarn eslint . --max-warnings=0",
-    "postinstall": "husky install",
     "prepare": "husky install",
     "publish": "yarn lerna publish",
     "test:react": "yarn workspace @niledatabase/react test",

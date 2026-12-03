@@ -1,10 +1,9 @@
 {
   "extends": "../../tsconfig",
-  // see https://www.typescriptlang.org/tsconfig to better understand tsconfigs
-  "include": ["src/**/*", "test", "src/**/*.stories.tsx", ".storybook/config.ts"],
+  "include": ["src/**/*", "lib/**/*", "components/**/*", "test/**/*"],
   "compilerOptions": {
-    "jsx": "react",
-    "lib": ["dom", "esnext"],
+    "jsx": "react-jsx",
+    "lib": ["dom", "dom.iterable", "esnext"],
     "esModuleInterop": true
   }
 }

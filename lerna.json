@@ -10,7 +10,6 @@
   ],
   "version": "5.3.3-alpha.2",
   "npmClient": "yarn",
-  "useWorkspaces": true,
   "command": {
     "publish": {
       "conventionalCommits": true,

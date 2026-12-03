@@ -41,7 +41,10 @@ export type ExtensionResult<TParams> = {
   onRequest?: (params: TParams, ctx: CTX) => void | Promise<void | RequestInit>;
 
   // Called after response is generated - probably a response
-  onResponse?: (params: TParams, ctx: CTX) => void | Promise<void>;
+  onResponse?: (
+    params: TParams,
+    ctx: CTX
+  ) => void | Response | Promise<void | Response>;
 
   // called before requests to nile-auth, before onRequest
   // used for making sure the request is an actual `Request` object (or handles otherwise)
@@ -51,10 +54,18 @@ export type ExtensionResult<TParams> = {
   onConfigure?: (instance: Server) => void;
 
   // sets the context for the user id
-  withUserId?: () => string;
+  withUserId?: () =>
+    | string
+    | null
+    | undefined
+    | Promise<string | null | undefined>;
 
   // sets the context for the tenant id
-  withTenantId?: () => string;
+  withTenantId?: () =>
+    | string
+    | null
+    | undefined
+    | Promise<string | null | undefined>;
 
   replace?: {
     handlers: (handlers: NileHandlers) => Any;

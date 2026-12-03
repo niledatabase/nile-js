@@ -2,7 +2,6 @@ import { Routes } from '../../types';
 import { Config } from '../../../utils/Config';
 import { isUUID as isValidUUID } from '../../../utils/uuid';
 
-const NILEDB_API_URL = process.env.NILEDB_API_URL;
 export const DEFAULT_PREFIX = '/api';
 
 const PROVIDER_SLUG_REGEX = /^[a-z0-9_-]+$/i;
@@ -91,8 +90,9 @@ export const apiRoutes = (apiUrl: string) => ({
   USER_TENANTS: (userId: string) =>
     makeRestUrl(apiUrl, `/users/${encodeURIComponent(userId)}/tenants`),
 });
-type ApiRouteKeys = keyof typeof apiRoutes;
-export type ApiRoutePaths = (typeof apiRoutes)[ApiRouteKeys];
+type ApiRouteMap = ReturnType<typeof apiRoutes>;
+export type ApiRouteKeys = keyof ApiRouteMap;
+export type ApiRoutePaths = ApiRouteMap[ApiRouteKeys];
 
 // these map to nile-auth
 export const proxyRoutes = (config: string) => ({
@@ -108,8 +108,9 @@ export const proxyRoutes = (config: string) => ({
   VERIFY_EMAIL: makeRestUrl(config, NileAuthRoutes.VERIFY_EMAIL),
   MULTI_FACTOR: makeRestUrl(config, NileAuthRoutes.MULTI_FACTOR),
 });
-type ProxyKeys = keyof typeof proxyRoutes;
-export type ProxyPaths = (typeof proxyRoutes)[ProxyKeys];
+type ProxyRouteMap = ReturnType<typeof proxyRoutes>;
+export type ProxyKeys = keyof ProxyRouteMap;
+export type ProxyPaths = ProxyRouteMap[ProxyKeys];
 
 function filterNullUndefined(
   obj?: Record<string, string | null>
@@ -129,7 +130,7 @@ export function makeRestUrl(
   path: string,
   qp?: Record<string, string | null>
 ) {
-  const url = apiUrl || NILEDB_API_URL;
+  const url = apiUrl || process.env.NILEDB_API_URL;
   if (!url) {
     throw new Error(
       'An API url is required. Set it via NILEDB_API_URL. Was auto configuration run?'
@@ -139,9 +140,9 @@ export function makeRestUrl(
     filterNullUndefined(qp) as Record<string, string>
   );
   const strParams = params.toString();
-  return `${[url, path.substring(1, path.length)].join('/')}${
-    strParams ? `?${strParams}` : ''
-  }`;
+  const base = url.replace(/\/+$/, '');
+  const cleanPath = path.replace(/^\/+/, '');
+  return `${base}/${cleanPath}${strParams ? `?${strParams}` : ''}`;
 }
 
 function normalizePathname(pathname: string): string {

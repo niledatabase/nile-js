@@ -26,6 +26,10 @@
   "files": [
     "dist"
   ],
+  "sideEffects": false,
+  "engines": {
+    "node": ">=20.0.0"
+  },
   "scripts": {
     "build": "tsup src/index.ts",
     "test": "jest"
@@ -49,6 +53,7 @@
     "express": "^5.1.0",
     "jest": "^29.7.0",
     "ts-jest": "^29.3.4",
-    "tsup": "^8.5.0"
+    "tsup": "^8.5.0",
+    "typescript": "^5.8.3"
   }
 }

@@ -7,8 +7,18 @@ import callbackRoute, { fetchCallback } from '../../routes/auth/callback';
 import { parseTenantId, parseToken } from '../../../auth';
 import { getTenantFromHttp } from '../../../utils/fetch';
 import { fetchTenants } from '../../routes/tenants';
+import type { Paths } from '../../types';
+import type { ExtensionResult } from '../../../types';
 
-import { appRoutes, isUUID, matchRoutePattern, urlMatches } from './index';
+import {
+  ApiRoutePaths,
+  appRoutes,
+  isUUID,
+  makeRestUrl,
+  matchRoutePattern,
+  ProxyPaths,
+  urlMatches,
+} from './index';
 
 jest.mock('../auth', () => () => ({
   id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
@@ -353,5 +363,43 @@ describe('routing, URLs, and Config.paths (#1048)', () => {
     expect(sentBody).toBe(
       JSON.stringify({ identifier: 'a@b.com', token: 'inv-tok' })
     );
+  });
+
+  it('normalizes slashes and reads NILEDB_API_URL at call time in makeRestUrl and exports non-never route/extension types (#1068)', async () => {
+    const prevApiUrl = process.env.NILEDB_API_URL;
+    try {
+      process.env.NILEDB_API_URL = 'https://runtime.nile.dev/v2/databases/db/';
+      expect(makeRestUrl('', '/me')).toBe(
+        'https://runtime.nile.dev/v2/databases/db/me'
+      );
+      expect(makeRestUrl('https://explicit.nile.dev///', '///tenants')).toBe(
+        'https://explicit.nile.dev/tenants'
+      );
+      expect(makeRestUrl('https://explicit.nile.dev/', 'users')).toBe(
+        'https://explicit.nile.dev/users'
+      );
+    } finally {
+      if (prevApiUrl === undefined) {
+        delete process.env.NILEDB_API_URL;
+      } else {
+        process.env.NILEDB_API_URL = prevApiUrl;
+      }
+    }
+
+    // Compile-time checks: ApiRoutePaths, ProxyPaths, Paths must not collapse to never,
+    // and ExtensionResult allows returning Response from onResponse and Promises from withTenantId/withUserId.
+    const apiPath: ApiRoutePaths = 'https://api.example.com/me';
+    const proxyPath: ProxyPaths = 'https://api.example.com/auth/signin';
+    const anyPath: Paths = apiPath;
+    const ext: ExtensionResult<Response> = {
+      id: 'type-check',
+      onResponse: async (res) => res,
+      withTenantId: async () => TENANT_ID,
+      withUserId: async () => USER_ID,
+    };
+    expect(anyPath).toBe(apiPath);
+    expect(proxyPath).toContain('/auth/signin');
+    expect(await ext.withTenantId?.()).toBe(TENANT_ID);
+    expect(await ext.withUserId?.()).toBe(USER_ID);
   });
 });
