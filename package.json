@@ -17,7 +17,7 @@
     "build:nextjs": "yarn workspaces foreach --all --topological-dev run build",
     "start:nextjs": "yarn workspace @niledatabase/nextjs-kitchensink start",
     "lint": "yarn eslint . --max-warnings=0",
-    "typecheck": "yarn tsc --noEmit && yarn tsc -p packages/server/tsconfig.json --noEmit && yarn tsc -p packages/client/tsconfig.json --noEmit && yarn tsc -p packages/react/tsconfig.json --noEmit && yarn tsc -p packages/express/tsconfig.json --noEmit && yarn tsc -p packages/elysia/tsconfig.json --noEmit && yarn tsc -p packages/nextjs/tsconfig.json --noEmit && yarn tsc -p packages/nitro/tsconfig.json --noEmit && yarn tsc -p apps/nextjs-kitchensink/tsconfig.json --noEmit",
+    "typecheck": "yarn tsc --noEmit && yarn tsc -p packages/server/tsconfig.json --noEmit && yarn tsc -p packages/client/tsconfig.json --noEmit && yarn tsc -p packages/react/tsconfig.json --noEmit && yarn tsc -p packages/express/tsconfig.json --noEmit && yarn tsc -p packages/elysia/tsconfig.json --noEmit && yarn tsc -p packages/nextjs/tsconfig.json --noEmit && yarn tsc -p packages/nitro/tsconfig.json --noEmit && yarn workspace @niledatabase/nextjs-kitchensink generate:snippets && yarn tsc -p apps/nextjs-kitchensink/tsconfig.json --noEmit",
     "prepare": "husky",
     "publish": "yarn lerna publish",
     "test": "yarn workspaces foreach --all --exclude 'apps/*' run test",

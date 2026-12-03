@@ -68,7 +68,14 @@ export default [
     },
   },
   {
-    files: ['**/*.config.{js,cjs,mjs}', '**/jest.setup.js'],
+    files: [
+      '**/*.config.cjs',
+      '**/jest.config.js',
+      '**/jest.integration.config.js',
+      '**/jest.setup.js',
+      '**/jest.unit.setup.js',
+      'commitlint.config.js',
+    ],
     languageOptions: {
       sourceType: 'commonjs',
     },
