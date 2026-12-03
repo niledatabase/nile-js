@@ -91,7 +91,7 @@ export class Config {
     this.routePrefix = config?.routePrefix ?? '/api';
     this.debug = config?.debug;
     this.origin = config?.origin;
-    this.extensions = config?.extensions;
+    this.extensions = config?.extensions ? [...config.extensions] : undefined;
     this.skipHostHeader = config?.skipHostHeader;
     this.extensionCtx = config?.extensionCtx as ExtensionCtx;
     this.serverOrigin = config?.origin ?? 'http://localhost:3000';

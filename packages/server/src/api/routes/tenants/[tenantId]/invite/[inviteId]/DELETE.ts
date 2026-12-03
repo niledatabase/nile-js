@@ -16,6 +16,11 @@ import fetch from '../../../../../utils/request';
  *      required: true
  *      schema:
  *        type: string
+ *    - name: inviteId
+ *      in: path
+ *      required: true
+ *      schema:
+ *        type: string
  *    responses:
  *      "204":
  *        description: Tenant invite deleted

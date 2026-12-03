@@ -11,24 +11,18 @@ import { Config } from '../../../../../../utils/Config';
  *    summary: removes a user from a tenant
  *    description: removes an associated user from a specified
  *      tenant.
- *    operationId: leaveTenant 
+ *    operationId: leaveTenant
  *    parameters:
  *    - name: tenantId
  *      in: path
  *      required: true
  *      schema:
  *        type: string
- *    - name: userId 
+ *    - name: userId
  *      in: path
  *      required: true
  *      schema:
  *        type: string
- *    - name: email 
- *      in: path
- *      required: true
- *      schema:
- *        type: string
- 
  *    responses:
  *      "204":
  *        description: User removed

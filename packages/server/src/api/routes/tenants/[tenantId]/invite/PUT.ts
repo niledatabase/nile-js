@@ -8,8 +8,9 @@ import request from '../../../../utils/request';
  *   put:
  *    tags:
  *    - tenants
- *    summary: Obtains a specific tenant.
- *    operationId: updateTenant
+ *    summary: Accepts a tenant invite.
+ *    description: Accepts a pending invitation for the authenticated user to join a tenant.
+ *    operationId: acceptInvite
  *    parameters:
  *    - name: tenantId
  *      in: path
@@ -17,12 +18,12 @@ import request from '../../../../utils/request';
  *      schema:
  *        type: string
  *    responses:
- *      "201":
- *        description: update an existing tenant
- *        content:
- *          application/json:
- *            schema:
- *               $ref: '#/components/schemas/Tenant'
+ *      "200":
+ *        description: Tenant invite accepted
+ *        content: {}
+ *      "302":
+ *        description: Redirect after accepting tenant invite
+ *        content: {}
  *      "401":
  *        description: Unauthorized
  *        content:
@@ -30,7 +31,7 @@ import request from '../../../../utils/request';
  *            schema:
  *              $ref: '#/components/schemas/APIError'
  *      "404":
- *        description: Tenant not found
+ *        description: Tenant or invite not found
  *        content:
  *          application/json:
  *            schema:

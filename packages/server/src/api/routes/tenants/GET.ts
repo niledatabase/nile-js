@@ -10,7 +10,7 @@ import { apiRoutes } from '../../utils/routes';
  *     tags:
  *       - tenants
  *     summary: list tenants by user
- *     description: Creates a user in the database
+ *     description: Lists tenants for the current user
  *     operationId: listTenants
  *     responses:
  *       "200":

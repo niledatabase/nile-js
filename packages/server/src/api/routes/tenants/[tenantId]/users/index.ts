@@ -67,9 +67,12 @@ export async function fetchTenantUsers(
   if (params?.tenantId) {
     q.set('tenantId', params.tenantId);
   }
+  const queryString = q.toString();
   const clientUrl = `${config.serverOrigin}${
     config.routePrefix
-  }${DefaultNileAuthRoutes.TENANT_USERS.replace('{tenantId}', tenantId)}`;
+  }${DefaultNileAuthRoutes.TENANT_USERS.replace('{tenantId}', tenantId)}${
+    queryString ? `?${queryString}` : ''
+  }`;
 
   const m = method ?? 'GET';
   const init: RequestInit = {

@@ -32,7 +32,7 @@ export default function POSTER(configRoutes: Routes, config: Config) {
     const req = params[0] instanceof Request ? params[0] : null;
     if (!req) {
       error('Proxy requests failed, a Request object was not passed.');
-      return;
+      return new Response('Invalid request', { status: 400 });
     }
     // special case for logging client errors (debug-only, size-capped, sanitized)
     if (matchesLog(configRoutes, req)) {

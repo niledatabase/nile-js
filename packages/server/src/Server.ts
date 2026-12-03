@@ -87,30 +87,29 @@ export class Server {
     this.auth = new Auth(this.#config);
 
     // for `onConfigure`, we run it, but after the full config is already made
-    if (config?.extensions) {
-      for (const create of config.extensions) {
-        if (typeof create !== 'function') {
-          continue;
-        }
-        const ext = resolveExtension(create, this);
-        // we can only run this after config has a value, so we must wait, but we can't.
-        if (typeof ext.onConfigure === 'function') {
-          this.#config.logger('[EXTENSION]').debug(`configuring for ${ext.id}`);
-
-          ext.onConfigure(this);
-        }
-
-        if (ext?.replace?.handlers) {
-          this.#config
-            .logger('[EXTENSION]')
-            .debug(`${ext.id} replacing handlers`);
-          // if you replace these handlers, you can't call the original ones, so we need to "replace" our headers within the request.
-          this.#handlers = ext.replace.handlers({
-            ...this.#config.handlers,
-            withContext: handlersWithContext(this.#config, spawnFromHandler),
-          });
-        }
+    if (this.#config.extensions) {
+      for (const create of this.#config.extensions) {
+        this.#applyExtension(create);
       }
+    }
+  }
+
+  #applyExtension(create: Extension) {
+    if (typeof create !== 'function') {
+      return;
+    }
+    const ext = resolveExtension(create, this);
+    // we can only run this after config has a value, so we must wait, but we can't.
+    if (typeof ext.onConfigure === 'function') {
+      this.#config.logger('[EXTENSION]').debug(`configuring for ${ext.id}`);
+
+      ext.onConfigure(this);
+    }
+
+    if (ext?.replace?.handlers) {
+      this.#config.logger('[EXTENSION]').debug(`${ext.id} replacing handlers`);
+      // Compose on top of current handlers so multiple extensions do not overwrite each other.
+      this.#handlers = ext.replace.handlers(this.#handlers);
     }
   }
 
@@ -119,11 +118,11 @@ export class Server {
    */
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  query: Pool['query'] = (queryStream: any, values?: any) => {
+  query: Pool['query'] = (...args: any[]) => {
     const pool = this.#manager.getConnection(this.#config);
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    return pool.query(queryStream as any, values);
+    return (pool.query as (...queryArgs: any[]) => any)(...args);
   };
 
   /**
@@ -147,7 +146,9 @@ export class Server {
       remove: async (id: string) => {
         if (!this.#config.extensions) return;
 
-        const resolved = this.#config.extensions.map((ext) => ext());
+        const resolved = this.#config.extensions.map((ext) =>
+          resolveExtension(ext, this)
+        );
         const index = resolved.findIndex((ext) => ext.id === id);
         if (index !== -1) {
           this.#config.extensions.splice(index, 1);
@@ -159,6 +160,7 @@ export class Server {
           this.#config.extensions = [];
         }
         this.#config.extensions.push(extension);
+        this.#applyExtension(extension);
       },
     };
   }
@@ -318,13 +320,13 @@ export class Server {
 
     if (config instanceof Headers) {
       headers = config;
-    } else if (config?.headers) {
+    } else if (config) {
       // handle a config object internally,
-      headers = config?.headers;
-      if (config && config.origin) {
+      headers = config.headers;
+      if (config.origin) {
         this.#config.context.headers.set(HEADER_ORIGIN, config.origin);
       }
-      if (config && config.secureCookies != null) {
+      if (config.secureCookies != null) {
         this.#config.context.headers.set(
           HEADER_SECURE_COOKIES,
           String(config.secureCookies)

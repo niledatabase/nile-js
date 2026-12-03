@@ -26,7 +26,7 @@ import { Config } from '../../../utils/Config';
  *       description: |-
  *         The email and password combination the user will use to authenticate.
  *         The `name` is optional; if provided it will be recorded in the `users` table.
- *         The `newTenant` is optional; if provided, it is used as the name of a new tenant record associated with the newly created user.
+ *         The `newTenantName` is optional; if provided, it is used as the name of a new tenant record associated with the newly created user.
  *       content:
  *         application/json:
  *           schema:
@@ -46,7 +46,7 @@ import { Config } from '../../../utils/Config';
  *                 email: a.user@somedomain.com
  *                 password: somepassword
  *                 name: A. User
- *                 newTenant: My Sandbox
+ *                 newTenantName: My Sandbox
  *     responses:
  *       "201":
  *         description: User created
