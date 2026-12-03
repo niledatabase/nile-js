@@ -20,9 +20,17 @@ export function BroadcastChannel(name = 'nextauth.message') {
   return {
     /** Get notified by other tabs/windows. */
     receive(onReceive: (message: BroadcastMessage) => void) {
+      if (typeof window === 'undefined') {
+        return () => undefined;
+      }
       const handler = (event: StorageEvent) => {
         if (event.key !== name) return;
-        const message: BroadcastMessage = JSON.parse(event.newValue ?? '{}');
+        let message: BroadcastMessage;
+        try {
+          message = JSON.parse(event.newValue ?? '{}');
+        } catch {
+          return;
+        }
         if (message?.event !== 'session' || !message?.data) return;
 
         onReceive(message);

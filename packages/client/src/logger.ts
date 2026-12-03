@@ -25,14 +25,32 @@ export class UnknownError extends Error {
 }
 
 // TODO: better typing
-/** Makes sure that error is always serializable */
+/** Makes sure that error is always serializable without mutating inputs */
 function formatError(o: unknown): unknown {
-  if (o instanceof Error && !(o instanceof UnknownError)) {
-    return JSON.stringify({ message: o.message, stack: o.stack, name: o.name });
+  if (o instanceof UnknownError) {
+    return {
+      name: o.name,
+      message: o.message,
+      stack: o.stack,
+      code: o.code,
+    };
+  }
+  if (o instanceof Error) {
+    return { message: o.message, stack: o.stack, name: o.name };
   }
   if (hasErrorProperty(o)) {
-    o.error = formatError(o.error) as Error;
-    o.message = o.message ?? o.error.message;
+    const formattedInner = formatError(o.error);
+    const innerMessage =
+      formattedInner &&
+      typeof formattedInner === 'object' &&
+      'message' in formattedInner
+        ? (formattedInner as { message?: unknown }).message
+        : undefined;
+    return {
+      ...o,
+      error: formattedInner,
+      message: o.message ?? innerMessage,
+    };
   }
   return o;
 }
@@ -40,7 +58,9 @@ function formatError(o: unknown): unknown {
 function hasErrorProperty(
   x: unknown
 ): x is { error: Error; [key: string]: unknown } {
-  return !!(x as any)?.error;
+  return Boolean(
+    x && typeof x === 'object' && 'error' in x && (x as any).error
+  );
 }
 
 export type WarningCode =
@@ -70,8 +90,12 @@ export interface LoggerInstance extends Record<string, (...args: any) => any> {
 
 const _logger: LoggerInstance = {
   error(code, metadata) {
-    metadata = formatError(metadata) as Error;
-    console.error(`[nile-auth][error][${code}]`, metadata.message, metadata);
+    const formatted = formatError(metadata);
+    const message =
+      formatted && typeof formatted === 'object' && 'message' in formatted
+        ? (formatted as { message?: unknown }).message
+        : undefined;
+    console.error(`[nile-auth][error][${code}]`, message, formatted);
   },
   warn(code) {
     console.warn(`[nile-auth][warn][${code}]`);
@@ -111,19 +135,43 @@ export function proxyLogger(
 
     const clientLogger: Record<string, unknown> = {};
     for (const level in logger) {
-      clientLogger[level] = (code: string, metadata: Error) => {
-        _logger[level](code, metadata); // Logs to console
+      clientLogger[level] = (code: string, metadata?: unknown) => {
+        try {
+          logger[level]?.(code, metadata); // Logs to console
 
-        if (level === 'error') {
-          metadata = formatError(metadata) as Error;
+          const formatted =
+            level === 'error' ? formatError(metadata) : metadata;
+          const payload: Record<string, string> = {
+            level,
+            code,
+            client: 'true',
+          };
+
+          if (formatted && typeof formatted === 'object') {
+            for (const [key, value] of Object.entries(
+              formatted as Record<string, unknown>
+            )) {
+              if (value === undefined) continue;
+              payload[key] =
+                typeof value === 'object' && value !== null
+                  ? JSON.stringify(value)
+                  : String(value);
+            }
+          } else if (formatted !== undefined) {
+            payload.message = String(formatted);
+          }
+
+          const url = `${authorizer.apiBaseUrl}/_log`;
+          const body = new URLSearchParams(payload);
+          if (typeof navigator !== 'undefined' && navigator.sendBeacon) {
+            return navigator.sendBeacon(url, body);
+          }
+          return fetch(url, { method: 'POST', body, keepalive: true }).catch(
+            () => undefined
+          );
+        } catch {
+          return undefined;
         }
-        (metadata as any).client = true;
-        const url = `${authorizer.state.basePath}/_log`;
-        const body = new URLSearchParams({ level, code, ...(metadata as any) });
-        if (navigator.sendBeacon) {
-          return navigator.sendBeacon(url, body);
-        }
-        return fetch(url, { method: 'POST', body, keepalive: true });
       };
     }
     return clientLogger as unknown as LoggerInstance;
