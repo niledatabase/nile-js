@@ -23,8 +23,8 @@ export function useEmailSignIn(params?: Props) {
         const possibleData = beforeMutate && beforeMutate(d);
         const data = possibleData ?? d;
         const res = await signIn('email', { init, ...data });
-        if (res?.error) {
-          throw new Error(res.error);
+        if ((redirect === false && !res) || (res && (!res.ok || res.error))) {
+          throw new Error(res?.error ?? 'Email sign in failed');
         }
         return res as unknown as Response;
       },

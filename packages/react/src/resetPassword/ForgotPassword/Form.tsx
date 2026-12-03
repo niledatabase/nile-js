@@ -27,7 +27,7 @@ export default function ResetPasswordForm(props: Props) {
 }
 
 function ResetForm(props: Props) {
-  const { defaultValues, ...params } = props;
+  const { defaultValues, mode, ...params } = props;
   const form = useForm({
     defaultValues: {
       email: '',
@@ -46,25 +46,21 @@ function ResetForm(props: Props) {
     form.clearErrors();
     if (!password || !confirmPassword) {
       setDisabled(true);
-    } else if (confirmPassword && password !== confirmPassword) {
-      if (password !== confirmPassword) {
-        form.setError('confirmPassword', {
-          message: 'Passwords must match.',
-        });
-        if (!disabled) {
-          setDisabled(true);
-        }
-      }
+    } else if (password !== confirmPassword) {
+      form.setError('confirmPassword', {
+        message: 'Passwords must match.',
+      });
+      setDisabled(true);
     } else {
       setDisabled(false);
     }
-  }, [password, confirmPassword, disabled, form]);
+  }, [password, confirmPassword, form]);
 
   return (
     <Form {...form}>
       <form
         onSubmit={form.handleSubmit(({ email, password }) => {
-          if (!email) {
+          if (mode === 'forgot' || (!mode && !email)) {
             forgotPassword({ password });
           } else {
             resetPassword({ email, password });
@@ -73,10 +69,18 @@ function ResetForm(props: Props) {
         className="py-2"
       >
         {defaultValues?.email ? (
-          <FormItem>
-            <FormLabel>Email address</FormLabel>
-            <Input value={defaultValues.email} disabled />
-          </FormItem>
+          <FormField
+            control={form.control}
+            name="email"
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>Email address</FormLabel>
+                <FormControl>
+                  <Input {...field} disabled />
+                </FormControl>
+              </FormItem>
+            )}
+          />
         ) : null}
         <Password />
         <FormField

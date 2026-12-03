@@ -1,8 +1,11 @@
 'use client';
-import React from 'react';
-import { SessionProviderProps } from 'packages/react/lib/auth';
+import React, { useMemo } from 'react';
 
-import { useSession, SessionProvider } from '../../lib/auth';
+import {
+  useSession,
+  SessionProvider,
+  SessionProviderProps,
+} from '../../lib/auth';
 import { convertSession } from '../SignedIn';
 
 export default function SignedOut({
@@ -12,10 +15,13 @@ export default function SignedOut({
 }: SessionProviderProps & {
   className?: string;
 }) {
-  if (startSession instanceof Response) {
-    return null;
-  }
-  const session = convertSession(startSession);
+  const session = useMemo(() => {
+    if (typeof Response !== 'undefined' && startSession instanceof Response) {
+      return startSession.ok ? undefined : null;
+    }
+    return convertSession(startSession);
+  }, [startSession]);
+
   return (
     <SessionProvider {...props} session={session}>
       <SignedOutChecker className={props.className}>

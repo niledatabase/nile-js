@@ -18,42 +18,90 @@ export type ComponentFetchProps = {
   baseUrl?: string;
   basePath?: string;
 };
+
+function mergeHeaders(...sources: Array<HeadersInit | undefined>): Headers {
+  const merged = new Headers();
+  for (const source of sources) {
+    if (!source) continue;
+    new Headers(source).forEach((value, key) => {
+      merged.set(key, value);
+    });
+  }
+  return merged;
+}
+
 export function componentFetch(
   fetchUrl: string,
   opts: RequestInit | ComponentFetchProps = {},
   props?: ComponentFetchProps
 ) {
-  let init;
-  let rest = opts;
+  let optsInit: RequestInit | undefined;
+  let optsAuth: Authorizer | PartialAuthorizer | undefined;
+  const requestRest: RequestInit = {};
 
-  if ('init' in opts) {
-    const { init: _init, ..._rest } = opts;
-    init = _init;
-    rest = _rest;
+  if (opts && typeof opts === 'object') {
+    const record = opts as Record<string, unknown>;
+    if ('init' in record && record.init && typeof record.init === 'object') {
+      optsInit = record.init as RequestInit;
+    }
+    if ('auth' in record && record.auth && typeof record.auth === 'object') {
+      optsAuth = record.auth as Authorizer | PartialAuthorizer;
+    }
+    const nonRequestKeys = new Set([
+      'init',
+      'auth',
+      'baseUrl',
+      'basePath',
+      'fetchUrl',
+      'client',
+      'user',
+      'tenants',
+      'disableQuery',
+      'onError',
+      'onSuccess',
+      'beforeMutate',
+      'onTenantChange',
+      'activeTenant',
+      'useCookie',
+      'className',
+      'emptyText',
+      'buttonText',
+      'profilePicturePlaceholder',
+    ]);
+    for (const [key, value] of Object.entries(record)) {
+      if (!nonRequestKeys.has(key) && value !== undefined) {
+        (requestRest as Record<string, unknown>)[key] = value;
+      }
+    }
   }
 
-  if ('auth' in opts) {
-    const { auth, ..._rest } = opts;
-    init = { ...init, ...(auth?.requestInit ? auth.requestInit : {}) };
-    rest = _rest;
-  }
   const newOpts: RequestInit = {
-    ...rest,
-    ...(init ? init : {}),
-    ...(props?.init ? props.init : {}),
-    ...(props?.auth?.requestInit ? props.auth.requestInit : {}),
-    ...(rest ? rest : {}),
+    ...(props?.auth?.requestInit ?? {}),
+    ...(props?.init ?? {}),
+    ...(optsAuth?.requestInit ?? {}),
+    ...(optsInit ?? {}),
+    ...requestRest,
+    headers: mergeHeaders(
+      { 'content-type': 'application/json; charset=UTF-8' },
+      props?.auth?.requestInit?.headers,
+      props?.init?.headers,
+      optsAuth?.requestInit?.headers,
+      optsInit?.headers,
+      requestRest.headers
+    ),
   };
-  newOpts.headers = {
-    ...('headers' in opts ? opts.headers : {}),
-    'content-type': 'application/json; charset=UTF-8',
-  };
+
   // maybe a single `auth` object was passed, so prefer that over props
   // if we don't have a FQDN
   let url = fetchUrl;
-  if (!('fetchUrl' in opts) && fetchUrl.startsWith('/')) {
+  const hasExplicitFetchUrl =
+    opts &&
+    typeof opts === 'object' &&
+    'fetchUrl' in opts &&
+    Boolean((opts as { fetchUrl?: string }).fetchUrl);
+  if (!hasExplicitFetchUrl && fetchUrl.startsWith('/')) {
     const auth: Authorizer | PartialAuthorizer | undefined =
-      'auth' in opts ? opts.auth : props?.auth;
+      optsAuth ?? props?.auth;
     const basePath = getBasePath(props, opts, auth);
     const baseUrl = getBaseUrl(props, opts, auth);
     url = `${baseUrl}${basePath}${fetchUrl}`;
@@ -64,73 +112,107 @@ const getBaseUrl = (
   props: ComponentFetchProps | undefined,
   opts: RequestInit | ComponentFetchProps = {},
   auth: Authorizer | PartialAuthorizer | undefined
-) => {
+): string => {
   if (props?.baseUrl) {
     return props.baseUrl;
   }
 
-  if ('baseUrl' in opts) {
+  if ('baseUrl' in opts && opts.baseUrl) {
     return opts.baseUrl;
   }
 
   if (auth?.state?.baseUrl) {
-    return auth?.state?.baseUrl;
+    return auth.state.baseUrl;
   }
   if (authorizer.state.baseUrl) {
     return authorizer.state.baseUrl;
   }
+  return '';
 };
 const getBasePath = (
   props: ComponentFetchProps | undefined,
   opts: RequestInit | ComponentFetchProps = {},
   auth: Authorizer | PartialAuthorizer | undefined
-) => {
+): string => {
   if (props?.basePath) {
     return props.basePath;
   }
 
-  if ('basePath' in opts) {
+  if ('basePath' in opts && opts.basePath) {
     return opts.basePath;
   }
 
   if (auth?.state?.basePath) {
-    return auth?.state?.basePath;
+    return auth.state.basePath;
   }
   if (authorizer.state.basePath) {
     return authorizer.state.basePath;
   }
+  return '';
 };
 
 export type PrefetchParams = {
   baseUrl?: string;
+  basePath?: string;
   disableQuery?: boolean;
   init?: RequestInit;
   client?: QueryClient;
   fetchUrl?: string;
+  providersUrl?: string;
+  csrfUrl?: string;
 };
 export function usePrefetch(params?: PrefetchParams) {
-  const { baseUrl = '', disableQuery, init, client, fetchUrl } = params ?? {};
+  const {
+    baseUrl = '',
+    basePath = '/api',
+    disableQuery,
+    init,
+    client,
+    providersUrl,
+    csrfUrl,
+  } = params ?? {};
   const queryClient = useQueryClientOrDefault(client);
   useQuery(
     {
-      queryKey: ['providers', baseUrl],
+      queryKey: ['providers', baseUrl, basePath, providersUrl],
       queryFn: async () => {
-        return await fetch(fetchUrl ?? `${baseUrl}/api/auth/providers`, init);
+        const res = await fetch(
+          providersUrl ?? `${baseUrl}${basePath}/auth/providers`,
+          init
+        );
+        if (!res.ok) {
+          throw new Error(`Failed to fetch providers (${res.status})`);
+        }
+        return await res.json();
       },
       enabled: disableQuery !== true,
     },
     queryClient
   );
-  useCsrf(params);
+  useCsrf({ baseUrl, basePath, disableQuery, init, client, csrfUrl });
 }
 export function useCsrf(params?: PrefetchParams) {
-  const { baseUrl = '', disableQuery, init, client, fetchUrl } = params ?? {};
+  const {
+    baseUrl = '',
+    basePath = '/api',
+    disableQuery,
+    init,
+    client,
+    csrfUrl,
+  } = params ?? {};
   const queryClient = useQueryClientOrDefault(client);
   useQuery(
     {
-      queryKey: ['csrf', baseUrl],
+      queryKey: ['csrf', baseUrl, basePath, csrfUrl],
       queryFn: async () => {
-        return await fetch(fetchUrl ?? `${baseUrl}/api/auth/csrf`, init);
+        const res = await fetch(
+          csrfUrl ?? `${baseUrl}${basePath}/auth/csrf`,
+          init
+        );
+        if (!res.ok) {
+          throw new Error(`Failed to fetch CSRF token (${res.status})`);
+        }
+        return await res.json();
       },
       enabled: disableQuery !== true,
     },

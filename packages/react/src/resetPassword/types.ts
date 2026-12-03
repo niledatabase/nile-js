@@ -20,6 +20,7 @@ export type MutateFnParams = {
 
 export type Props = Params & {
   className?: string;
+  mode?: 'forgot' | 'reset';
   defaultValues?: MutateFnParams & {
     confirmPassword?: string;
   };

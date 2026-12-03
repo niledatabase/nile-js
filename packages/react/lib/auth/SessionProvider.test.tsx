@@ -2,6 +2,8 @@ import React from 'react';
 import { render, screen, waitFor, act } from '@testing-library/react';
 import { auth } from '@niledatabase/client';
 
+import SignedOut from '../../src/SignedOut';
+
 import { SessionProvider, useSession } from './index';
 
 function SessionDisplay() {
@@ -126,5 +128,71 @@ describe('SessionProvider reactivity', () => {
       expect(screen.getByTestId('status').textContent).toBe('authenticated');
     });
     expect(screen.getByTestId('email').textContent).toBe('bob@example.com');
+  });
+
+  it('preserves session under React.StrictMode without wiping auth.state on effect cleanup (#1063)', async () => {
+    const sessionObj = {
+      id: 'user-3',
+      email: 'strict@example.com',
+      expires: '2099-01-01T00:00:00Z',
+      user: {
+        id: 'user-3',
+        name: 'Strict User',
+        image: '',
+        email: 'strict@example.com',
+        emailVerified: undefined,
+      },
+    };
+
+    render(
+      <React.StrictMode>
+        <SessionProvider baseUrl="http://localhost:3000" session={sessionObj}>
+          <SessionDisplay />
+        </SessionProvider>
+      </React.StrictMode>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('status').textContent).toBe('authenticated');
+    });
+    expect(screen.getByTestId('email').textContent).toBe('strict@example.com');
+    expect(auth.state.session).toEqual(sessionObj);
+  });
+
+  it('renders SignedOut children when startSession is a 401 Response (#1063)', async () => {
+    const OriginalResponse = global.Response;
+    class FakeResponse {
+      ok: boolean;
+      status: number;
+      constructor(_body: unknown, init?: { status?: number }) {
+        this.status = init?.status ?? 200;
+        this.ok = this.status >= 200 && this.status < 300;
+      }
+    }
+    (global as unknown as { Response: unknown }).Response = FakeResponse;
+
+    try {
+      const fetchMock = jest.fn().mockResolvedValue({
+        ok: true,
+        clone: () => ({ ok: true }),
+        json: async () => ({}),
+      });
+      global.fetch = fetchMock as unknown as typeof fetch;
+
+      const unauthorized = new FakeResponse(null, {
+        status: 401,
+      }) as unknown as Response;
+      render(
+        <SignedOut baseUrl="http://localhost:3000" session={unauthorized}>
+          <span>Please sign in</span>
+        </SignedOut>
+      );
+
+      await waitFor(() => {
+        expect(screen.getByText('Please sign in')).toBeTruthy();
+      });
+    } finally {
+      (global as unknown as { Response: unknown }).Response = OriginalResponse;
+    }
   });
 });

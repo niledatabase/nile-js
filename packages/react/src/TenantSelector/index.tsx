@@ -4,7 +4,6 @@ import { QueryClient, useMutation } from '@tanstack/react-query';
 import { ArrowLeftRight, ChevronDown, Plus } from 'lucide-react';
 import { useForm } from 'react-hook-form';
 
-import { Tenant } from '../../../server/src/tenants/types';
 import { Input } from '../../components/ui/input';
 import {
   Form,
@@ -38,7 +37,7 @@ import {
 } from '../../lib/queryClient';
 
 import { useTenantId, useTenants } from './hooks';
-import { ComponentProps } from './types';
+import { ComponentProps, Tenant } from './types';
 
 export { useTenantId, useTenants } from './hooks';
 
@@ -64,6 +63,7 @@ function SelectTenant(props: ComponentProps) {
 
   const [tenantId, setActiveTenant] = useTenantId(props);
   const [open, setOpen] = useState(false);
+  const [createDialogOpen, setCreateDialogOpen] = useState(false);
 
   const tenant = tenants.find((t) => t.id === tenantId);
 
@@ -76,7 +76,7 @@ function SelectTenant(props: ComponentProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.tenants?.length, tenants]);
 
-  if ((!isLoading && !tenantId) || !tenant?.name) {
+  if (!isLoading && tenants.length === 0) {
     // the user isn't part of any tenants, so ask them to add one
     return (
       <div className={cn('flex flex-col items-center gap-2', props.className)}>
@@ -89,7 +89,7 @@ function SelectTenant(props: ComponentProps) {
             refetch();
           }}
           trigger={
-            <Button>
+            <Button type="button">
               <Plus size={18} /> {buttonText}
             </Button>
           }
@@ -129,21 +129,30 @@ function SelectTenant(props: ComponentProps) {
                 </DropdownMenuItem>
               ))}
               <DropdownMenuSeparator />
-              <CreateTenant
-                {...props}
-                onSuccess={(d) => {
+              <DropdownMenuItem
+                onSelect={(e) => {
+                  e.preventDefault();
                   setOpen(false);
-                  setActiveTenant(d.id);
-                  refetch();
+                  setCreateDialogOpen(true);
                 }}
-                trigger={
-                  <Button variant="ghost" className="self-center">
-                    <Plus size={18} /> Create new organization
-                  </Button>
-                }
-              />
+              >
+                <span className="flex items-center gap-1 mx-auto">
+                  <Plus size={18} /> Create new organization
+                </span>
+              </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
+          <CreateTenant
+            {...props}
+            open={createDialogOpen}
+            onOpenChange={setCreateDialogOpen}
+            onSuccess={(d) => {
+              setOpen(false);
+              setCreateDialogOpen(false);
+              setActiveTenant(d.id);
+              refetch();
+            }}
+          />
         </div>
       </div>
     </div>
@@ -153,7 +162,9 @@ function SelectTenant(props: ComponentProps) {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type AllowedAny = any;
 type CreateTenantProps = ComponentFetchProps & {
-  trigger: React.ReactElement;
+  trigger?: React.ReactElement;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
   fetchUrl?: string;
   beforeMutate?: (data: AllowedAny) => AllowedAny;
   onSuccess?: (res: Tenant) => void;
@@ -163,15 +174,41 @@ type CreateTenantProps = ComponentFetchProps & {
 };
 type FormValues = { name: string };
 function CreateTenant(props: CreateTenantProps) {
-  const [open, setOpen] = useState(false);
-  const { trigger, beforeMutate, onSuccess, onError } = props;
+  const [internalOpen, setInternalOpen] = useState(false);
+  const isControlled = props.open !== undefined;
+  const open = isControlled ? props.open : internalOpen;
+  const {
+    trigger,
+    beforeMutate,
+    onSuccess,
+    onError,
+    auth,
+    init,
+    baseUrl,
+    basePath,
+  } = props;
   const queryClient = useQueryClientOrDefault(props.client);
   const form = useForm<FormValues>({ defaultValues: { name: '' } });
+
+  const handleOpenChange = useCallback(
+    (nextOpen: boolean) => {
+      if (!isControlled) {
+        setInternalOpen(nextOpen);
+      }
+      props.onOpenChange?.(nextOpen);
+      if (!nextOpen) {
+        form.reset({ name: '' });
+      }
+    },
+    [form, isControlled, props]
+  );
+
   const mutation = useMutation(
     {
-      mutationFn: async (_data) => {
-        const possibleData = beforeMutate && beforeMutate(_data);
-        const data = possibleData ?? _data;
+      mutationFn: async (_data: FormValues) => {
+        const trimmed = { ..._data, name: _data.name.trim() };
+        const possibleData = beforeMutate && beforeMutate(trimmed);
+        const data = possibleData ?? trimmed;
 
         const response = await componentFetch(
           props?.fetchUrl ?? '/tenants',
@@ -179,16 +216,18 @@ function CreateTenant(props: CreateTenantProps) {
             method: 'POST',
             body: JSON.stringify(data),
           },
-          props
+          { auth, init, baseUrl, basePath }
         );
         if (!response.ok) {
-          throw new Error('Failed to fetch tenants');
+          const message = await response.text().catch(() => '');
+          throw new Error(message || 'Failed to create organization');
         }
 
         return response.json();
       },
       onSuccess: async (data: AllowedAny) => {
-        setOpen(false);
+        form.reset({ name: '' });
+        handleOpenChange(false);
 
         onSuccess && onSuccess(data);
       },
@@ -203,8 +242,8 @@ function CreateTenant(props: CreateTenantProps) {
     [mutation]
   );
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>{trigger}</DialogTrigger>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      {trigger ? <DialogTrigger asChild>{trigger}</DialogTrigger> : null}
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Create an organization</DialogTitle>
@@ -217,6 +256,10 @@ function CreateTenant(props: CreateTenantProps) {
             <FormField
               control={form.control}
               name="name"
+              rules={{
+                validate: (value) =>
+                  value.trim().length > 0 || 'Organization name is required.',
+              }}
               render={({ field }) => (
                 <FormItem>
                   <FormLabel>Name</FormLabel>
@@ -234,6 +277,13 @@ function CreateTenant(props: CreateTenantProps) {
                 </FormItem>
               )}
             />
+            {mutation.error ? (
+              <p role="alert" className="text-sm text-destructive py-1">
+                {mutation.error instanceof Error
+                  ? mutation.error.message
+                  : 'Failed to create organization'}
+              </p>
+            ) : null}
             <Button type="submit" className="py-2" loading={mutation.isPending}>
               Submit
             </Button>

@@ -1,21 +1,21 @@
 import React, { useCallback, useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
 
-import { Tenant } from '../../../server/src/tenants/types';
-import { TENANT_COOKIE } from '../../../server/src/utils/constants';
 import { componentFetch } from '../../lib/utils';
 import { useQueryClientOrDefault } from '../../lib/queryClient';
 
-import { HookProps } from './types';
+import { HookProps, Tenant } from './types';
+
+const TENANT_COOKIE = 'nile.tenant-id';
 
 export function useTenants(params: HookProps & { disableQuery?: boolean }) {
-  const { disableQuery, tenants, baseUrl = '' } = params;
+  const { disableQuery, tenants, baseUrl = '', basePath, auth, init } = params;
   const queryClient = useQueryClientOrDefault(params.client);
 
   // Using useQuery to fetch tenants data
   const query = useQuery<Tenant[]>(
     {
-      queryKey: ['tenants', baseUrl],
+      queryKey: ['tenants', baseUrl, basePath, params.fetchUrl],
       queryFn: async () => {
         const response = await componentFetch(
           params.fetchUrl ?? '/tenants',
@@ -24,7 +24,7 @@ export function useTenants(params: HookProps & { disableQuery?: boolean }) {
               'content-type': 'application/json',
             },
           },
-          params
+          { auth, init, baseUrl, basePath }
         );
 
         if (!response.ok) {
@@ -33,7 +33,7 @@ export function useTenants(params: HookProps & { disableQuery?: boolean }) {
 
         return response.json();
       },
-      enabled: !disableQuery || tenants?.length === 0,
+      enabled: disableQuery !== true,
       initialData: tenants,
     },
     queryClient
@@ -43,49 +43,79 @@ export function useTenants(params: HookProps & { disableQuery?: boolean }) {
 }
 
 export function useTenantId(
-  params?: HookProps & { tenant?: Tenant }
+  params?: HookProps & { tenant?: Tenant; disableQuery?: boolean }
 ): [string | undefined, (tenant: string) => void] {
+  const useCookie = params?.useCookie !== false;
   const [tenant, setTenant] = React.useState<string | undefined>(
     params?.activeTenant ?? params?.tenant?.id
   );
-  const { refetch } = useTenants({ disableQuery: true, ...params });
+  const { refetch } = useTenants({ ...params, disableQuery: true });
 
   useEffect(() => {
     if (!tenant) {
-      // can't trust this value until we get the tenant id, which probably needs set in a call.
-      const tenantId = getCookie(TENANT_COOKIE);
+      const tenantId = useCookie ? getCookie(TENANT_COOKIE) : null;
       if (tenantId) {
         setTenant(tenantId);
-      } else {
-        // if there's nothing in the cookie, we need to ask for tenants again
+      } else if (!params?.disableQuery && !params?.tenants?.length) {
+        // if there's nothing in the cookie, ask for tenants
         refetch();
       }
     }
-  }, [refetch, tenant]);
+  }, [
+    refetch,
+    tenant,
+    useCookie,
+    params?.disableQuery,
+    params?.tenants?.length,
+  ]);
   const { onTenantChange } = params ?? {};
 
   const handleTenantSet = useCallback(
-    (tenant: string) => {
-      setTenant(tenant);
-      setCookie(TENANT_COOKIE, tenant);
-      onTenantChange ? onTenantChange(tenant) : null;
+    (nextTenant: string) => {
+      setTenant(nextTenant);
+      if (useCookie) {
+        setCookie(TENANT_COOKIE, nextTenant);
+      }
+      onTenantChange?.(nextTenant);
     },
-    [onTenantChange]
+    [onTenantChange, useCookie]
   );
   return [tenant, handleTenantSet];
 }
 
-const getCookie = (name: string) => {
-  const cookieArr = document.cookie.split('; ');
-  for (const cookie of cookieArr) {
-    const [cookieName, cookieValue] = cookie.split('=');
+export const getCookie = (name: string): string | null => {
+  if (typeof document === 'undefined') {
+    return null;
+  }
+  const cookieArr = document.cookie.split(';');
+  for (const raw of cookieArr) {
+    const cookie = raw.trim();
+    const eqIdx = cookie.indexOf('=');
+    if (eqIdx === -1) {
+      continue;
+    }
+    const cookieName = cookie.slice(0, eqIdx).trim();
     if (cookieName === name) {
-      return cookieValue;
+      const rawValue = cookie.slice(eqIdx + 1);
+      try {
+        return decodeURIComponent(rawValue);
+      } catch {
+        return rawValue;
+      }
     }
   }
   return null;
 };
 
-const setCookie = (name: string, value: string) => {
-  document.cookie = `${name}=${value}; path=/; samesite=lax`;
+export const setCookie = (name: string, value: string) => {
+  if (typeof document === 'undefined') {
+    return;
+  }
+  const secure =
+    typeof window !== 'undefined' && window.location?.protocol === 'https:'
+      ? '; Secure'
+      : '';
+  document.cookie = `${encodeURIComponent(name)}=${encodeURIComponent(
+    value
+  )}; path=/; SameSite=Lax${secure}`;
 };
