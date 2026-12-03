@@ -38,21 +38,18 @@ describe('express extension', () => {
         info: jest.fn(),
       }),
       handlers: {
-        GET: jest
-          .fn()
-          .mockResolvedValue(
+        GET: jest.fn(
+          async () =>
             new Response(JSON.stringify({ msg: 'GET OK' }), { status: 200 })
-          ),
-        POST: jest
-          .fn()
-          .mockResolvedValue(
+        ),
+        POST: jest.fn(
+          async () =>
             new Response(JSON.stringify({ msg: 'POST OK' }), { status: 201 })
-          ),
-        PUT: jest
-          .fn()
-          .mockResolvedValue(
+        ),
+        PUT: jest.fn(
+          async () =>
             new Response(JSON.stringify({ msg: 'PUT OK' }), { status: 201 })
-          ),
+        ),
         DELETE: jest
           .fn()
           .mockResolvedValue(
@@ -250,7 +247,9 @@ describe('express extension', () => {
       expect(forwardedReq.headers.get('x-undefined')).toBeNull();
       expect(forwardedReq.headers.get('connection')).toBeNull();
       expect(res.status).toHaveBeenCalledWith(200);
-      expect(res.json).toHaveBeenCalledWith({ msg: 'GET OK' });
+      expect(res.send).toHaveBeenCalledWith(
+        Buffer.from(JSON.stringify({ msg: 'GET OK' }))
+      );
       expect(result).toBe(ExtensionState.onHandleRequest);
     });
 
@@ -366,7 +365,63 @@ describe('express extension', () => {
 
       await ext.onHandleRequest?.([req, res, jest.fn()]);
 
-      expect(res.send).toHaveBeenCalledWith('Plain text body');
+      expect(res.send).toHaveBeenCalledWith(Buffer.from('Plain text body'));
+    });
+
+    it('preserves raw JSON string literals, JSON null, and 204 empty bodies without corruption (#1066)', async () => {
+      const ext = expressExtension(mockApp)();
+      ext.onConfigure?.(instance);
+
+      const makeReq = () =>
+        ({
+          method: 'GET',
+          protocol: 'http',
+          get: () => 'localhost',
+          originalUrl: '/api/test',
+          headers: {},
+          body: {},
+        } as unknown as ExpressRequest);
+      const makeRes = () =>
+        ({
+          headersSent: false,
+          status: jest.fn().mockReturnThis(),
+          set: jest.fn().mockReturnThis(),
+          json: jest.fn(),
+          send: jest.fn(),
+          end: jest.fn(),
+        } as unknown as ExpressResponse);
+
+      // JSON string literal `"ok"` must stay quoted JSON bytes, not be unquoted
+      (instance.handlers.GET as jest.Mock).mockResolvedValueOnce(
+        new Response(JSON.stringify('ok'), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        })
+      );
+      const resStr = makeRes();
+      await ext.onHandleRequest?.([makeReq(), resStr, jest.fn()]);
+      expect(resStr.send).toHaveBeenCalledWith(Buffer.from('"ok"'));
+
+      // JSON null must stay `null`, not become `{}`
+      (instance.handlers.GET as jest.Mock).mockResolvedValueOnce(
+        new Response('null', {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        })
+      );
+      const resNull = makeRes();
+      await ext.onHandleRequest?.([makeReq(), resNull, jest.fn()]);
+      expect(resNull.send).toHaveBeenCalledWith(Buffer.from('null'));
+
+      // 204 No Content calls res.end()
+      (instance.handlers.GET as jest.Mock).mockResolvedValueOnce(
+        new Response(null, { status: 204 })
+      );
+      const res204 = makeRes();
+      await ext.onHandleRequest?.([makeReq(), res204, jest.fn()]);
+      expect(res204.status).toHaveBeenCalledWith(204);
+      expect(res204.end).toHaveBeenCalledTimes(1);
+      expect(res204.send).not.toHaveBeenCalled();
     });
 
     it('does not re-send headers if already sent', async () => {
@@ -437,7 +492,9 @@ describe('express extension', () => {
         'cache-control': 'no-store',
         'set-cookie': ['a=1; Path=/', 'b=2; Path=/'],
       });
-      expect(res.json).toHaveBeenCalledWith({ ok: true });
+      expect(res.send).toHaveBeenCalledWith(
+        Buffer.from(JSON.stringify({ ok: true }))
+      );
     });
   });
 });

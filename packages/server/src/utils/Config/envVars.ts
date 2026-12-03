@@ -67,7 +67,7 @@ export const getUsername = (cfg: EnvConfig) => {
     try {
       const url = new URL(pg);
       if (url.username) {
-        return url.username;
+        return decodeURIComponent(url.username);
       }
     } catch (e) {
       //ok to fail
@@ -98,7 +98,7 @@ export const getPassword = (cfg: EnvConfig) => {
     try {
       const url = new URL(pg);
       if (url.password) {
-        return url.password;
+        return decodeURIComponent(url.password);
       }
     } catch (e) {
       // ok to fail
@@ -122,16 +122,20 @@ export const getDatabaseName = (cfg: EnvConfig) => {
     return name;
   }
 
-  if (process.env.NILEDB_POSTGRES_URL) {
+  const pg = stringCheck(process.env.NILEDB_POSTGRES_URL);
+  if (pg) {
     try {
-      const pgUrl = new URL(process.env.NILEDB_POSTGRES_URL);
-      return pgUrl.pathname.substring(1);
+      const pgUrl = new URL(pg);
+      const dbName = decodeURIComponent(pgUrl.pathname.replace(/^\/+/, ''));
+      if (dbName) {
+        return dbName;
+      }
     } catch (e) {
       // ok to fail
     }
   }
   throw new Error(
-    'A database name is required. Set NILEDB_PASSWORD as an environment variable.'
+    'A database name is required. Set NILEDB_NAME as an environment variable.'
   );
 };
 

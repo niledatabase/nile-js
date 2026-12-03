@@ -1,5 +1,6 @@
 import {
   EnvConfig,
+  getDatabaseName,
   getPassword,
   getSecureCookies,
   getUsername,
@@ -73,6 +74,30 @@ describe('env vars', () => {
         delete process.env.NILEDB_SECURECOOKIES;
       } else {
         process.env.NILEDB_SECURECOOKIES = prevSecure;
+      }
+    }
+  });
+
+  it('percent-decodes credentials from NILEDB_POSTGRES_URL and rejects empty DB name with accurate error (#1066)', () => {
+    const prevName = process.env.NILEDB_NAME;
+    try {
+      process.env.NILEDB_USER = '';
+      process.env.NILEDB_PASSWORD = '';
+      process.env.NILEDB_NAME = '';
+      process.env.NILEDB_POSTGRES_URL =
+        'postgres://user%40org:p%40ss%3A%2F%23word@us-west-2.db.dev.thenile.dev/my_db';
+      expect(getUsername(config)).toBe('user@org');
+      expect(getPassword(config)).toBe('p@ss:/#word');
+      expect(getDatabaseName(config)).toBe('my_db');
+
+      process.env.NILEDB_POSTGRES_URL =
+        'postgres://user:pass@us-west-2.db.dev.thenile.dev/';
+      expect(() => getDatabaseName(config)).toThrow(/NILEDB_NAME/);
+    } finally {
+      if (prevName === undefined) {
+        delete process.env.NILEDB_NAME;
+      } else {
+        process.env.NILEDB_NAME = prevName;
       }
     }
   });
