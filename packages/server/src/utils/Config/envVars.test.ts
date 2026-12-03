@@ -1,4 +1,9 @@
-import { EnvConfig, getPassword, getUsername } from './envVars';
+import {
+  EnvConfig,
+  getPassword,
+  getSecureCookies,
+  getUsername,
+} from './envVars';
 
 describe('env vars', () => {
   const prevURL = process.env.NILEDB_POSTGRES_URL;
@@ -48,5 +53,27 @@ describe('env vars', () => {
       'postgres://us-west-2.db.dev.thenile.dev/niledb_cyan_tree';
     expect(getPassword(config)).toEqual(password);
     expect(getUsername(config)).toEqual(username);
+  });
+
+  it('parses NILEDB_SECURECOOKIES="false" and "0" as false and "true"/"1" as true (#1060)', () => {
+    const prevSecure = process.env.NILEDB_SECURECOOKIES;
+    try {
+      process.env.NILEDB_SECURECOOKIES = 'false';
+      expect(getSecureCookies(config)).toBe(false);
+      process.env.NILEDB_SECURECOOKIES = '0';
+      expect(getSecureCookies(config)).toBe(false);
+      process.env.NILEDB_SECURECOOKIES = 'true';
+      expect(getSecureCookies(config)).toBe(true);
+      process.env.NILEDB_SECURECOOKIES = '1';
+      expect(getSecureCookies(config)).toBe(true);
+      delete process.env.NILEDB_SECURECOOKIES;
+      expect(getSecureCookies(config)).toBeUndefined();
+    } finally {
+      if (prevSecure === undefined) {
+        delete process.env.NILEDB_SECURECOOKIES;
+      } else {
+        process.env.NILEDB_SECURECOOKIES = prevSecure;
+      }
+    }
   });
 });

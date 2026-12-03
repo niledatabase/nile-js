@@ -1,8 +1,17 @@
-export function fQUrl(callbackUrl: null | string, path: string) {
+export function fQUrl(
+  callbackUrl: null | string,
+  path: string,
+  fallbackOrigin?: string | null
+) {
   if (path.startsWith('/')) {
-    if (callbackUrl) {
-      const { origin } = new URL(callbackUrl);
-      return `${origin}${path}`;
+    const base = callbackUrl || fallbackOrigin;
+    if (base) {
+      try {
+        const { origin } = new URL(base);
+        return `${origin}${path}`;
+      } catch {
+        // fall through to validation error
+      }
     }
   }
   try {

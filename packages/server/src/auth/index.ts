@@ -344,7 +344,11 @@ export default class Auth {
         password = body.password;
         const cbFromHeaders = parseCallback(req.headers);
         if (cbFromHeaders) {
-          callbackUrl = cbFromHeaders;
+          const eqIdx = cbFromHeaders.indexOf('=');
+          const rawVal = eqIdx >= 0 ? cbFromHeaders.slice(eqIdx + 1) : '';
+          if (rawVal) {
+            callbackUrl = decodeURIComponent(rawVal);
+          }
         }
         if (body.callbackUrl) {
           callbackUrl = body.callbackUrl;
@@ -377,9 +381,8 @@ export default class Auth {
       let urlWithParams;
       try {
         const data = await fetchResetPassword(this.#config, 'POST', body);
-        const cloned = data.clone();
-        if (data.status === 400) {
-          const text = await cloned.text();
+        if (!data.ok) {
+          const text = await data.clone().text();
           this.#logger.error(text);
           return data;
         }
@@ -407,27 +410,35 @@ export default class Auth {
 
       // this only needs to happen on the local config
       const { headers } = ctx.get();
-      const cookie = headers?.get('cookie')?.split('; ');
+      const existingCookie = headers?.get('cookie');
+      const cookie = existingCookie
+        ? existingCookie.split(/;\s*/).filter(Boolean)
+        : [];
       if (token) {
-        cookie?.push(token);
+        cookie.push(token);
       } else {
         throw new Error(
           'Unable to reset password, reset token is missing from response'
         );
       }
-      if (cookie) {
-        headers?.set('cookie', cookie?.join('; '));
-        ctx.set({
-          headers,
-        });
-      }
+      headers?.set('cookie', cookie.join('; '));
+      ctx.set({
+        headers,
+      });
       const res = await fetchResetPassword(this.#config, 'PUT', body);
-      // remove the token
-      cookie?.pop();
-      const cleaned: string[] =
-        cookie?.filter((c) => !c.includes('nile.session')) ?? [];
-      cleaned.push(String(parseToken(res.headers)));
-      const updatedHeaders = new Headers({ cookie: cleaned.join('; ') });
+      // remove the temporary reset token
+      cookie.pop();
+      const cleaned: string[] = cookie.filter(
+        (c) => !c.includes('nile.session')
+      );
+      const nextSessionToken = parseToken(res.headers);
+      if (nextSessionToken) {
+        cleaned.push(nextSessionToken);
+      }
+      const updatedHeaders = new Headers();
+      if (cleaned.length > 0) {
+        updatedHeaders.set('cookie', cleaned.join('; '));
+      }
       ctx.set({ headers: null });
       ctx.set({ headers: updatedHeaders });
 
@@ -441,19 +452,21 @@ export default class Auth {
    * `/api/auth/callback/{provider}` via {@link fetchCallback}.
    */
   async callback(provider: ProviderName, body?: string | Request) {
-    if (body instanceof Request) {
-      ctx.set({
-        headers: body.headers,
-      });
-      return await fetchCallback(
-        this.#config,
-        provider,
-        undefined,
-        body,
-        'GET'
-      );
-    }
-    return await fetchCallback(this.#config, provider, body);
+    return withNileContext(this.#config, async () => {
+      if (body instanceof Request) {
+        ctx.set({
+          headers: body.headers,
+        });
+        return await fetchCallback(
+          this.#config,
+          provider,
+          undefined,
+          body,
+          'GET'
+        );
+      }
+      return await fetchCallback(this.#config, provider, body);
+    });
   }
   /**
    * Sign a user in with one of the configured providers.
@@ -535,7 +548,7 @@ export default class Auth {
       }
 
       const { email, password } = payload ?? {};
-      if (provider === 'email' && (!email || !password)) {
+      if (provider === 'credentials' && (!email || !password)) {
         throw new Error(
           'Server side sign in requires a user email and password.'
         );
@@ -744,17 +757,23 @@ export function parseTenantId(headers?: Headers) {
  * callback is provided.
  */
 export function defaultCallbackUrl(config: Config) {
-  let cb = null;
-  let redirect = null;
+  let cb: string | null = null;
+  let redirect: string | null = null;
   const { headers } = ctx.get();
   const fallbackCb = parseCallback(headers);
   if (fallbackCb) {
-    const [, value] = fallbackCb.split('=');
-    cb = decodeURIComponent(value);
+    const eqIdx = fallbackCb.indexOf('=');
+    const value = eqIdx >= 0 ? fallbackCb.slice(eqIdx + 1) : '';
     if (value) {
-      redirect = `${new URL(cb).origin}${config.routePrefix}${
-        NileAuthRoutes.PASSWORD_RESET
-      }`;
+      try {
+        cb = decodeURIComponent(value);
+        redirect = `${new URL(cb).origin}${config.routePrefix}${
+          NileAuthRoutes.PASSWORD_RESET
+        }`;
+      } catch {
+        cb = null;
+        redirect = null;
+      }
     }
   }
   return { callbackUrl: cb, redirectUrl: redirect };
@@ -763,9 +782,14 @@ export function defaultCallbackUrl(config: Config) {
 function fQUrl(path: string, config: Config) {
   if (path.startsWith('/')) {
     const { callbackUrl } = defaultCallbackUrl(config);
-    if (callbackUrl) {
-      const { origin } = new URL(callbackUrl);
-      return `${origin}${path}`;
+    const base = callbackUrl || config.origin || config.serverOrigin;
+    if (base) {
+      try {
+        const { origin } = new URL(base);
+        return `${origin}${path}`;
+      } catch {
+        // fall through
+      }
     }
   }
   try {
