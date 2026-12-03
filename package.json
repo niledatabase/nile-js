@@ -30,6 +30,12 @@
     "test:nitro": "yarn workspace @niledatabase/nitro test",
     "test:nextjs": "yarn workspace @niledatabase/nextjs test"
   },
+  "resolutions": {
+    "tar": "^8.1.0",
+    "npm-packlist": "^11.3.2",
+    "@npmcli/arborist/minimatch": "^11.0.10",
+    "@joshwooding/vite-plugin-react-docgen-typescript/glob": "^14.0.7"
+  },
   "devDependencies": {
     "@commitlint/cli": "^20.5.3",
     "@commitlint/config-conventional": "^20.5.3",
@@ -40,7 +46,7 @@
     "eslint-plugin-prettier": "^5.5.7",
     "eslint-plugin-react": "^7.37.5",
     "eslint-plugin-react-hooks": "^5.2.0",
-    "eslint-plugin-storybook": "^0.12.0",
+    "eslint-plugin-storybook": "^10.6.9",
     "globals": "^17.15.0",
     "husky": "^9.1.7",
     "lerna": "^10.1.3",
