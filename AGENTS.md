@@ -24,6 +24,7 @@ Operational guide and repo-specific gotchas for AI agents and contributors worki
   - Lint repo-wide: `yarn lint` (ESLint 9 flat config + Prettier 3, `--max-warnings=0`)
   - Typecheck repo-wide: `yarn typecheck` (`tsc --noEmit` across root and all workspaces)
   - Run all unit tests: `yarn test` (or individually: `yarn test:server`, `yarn test:client`, `yarn test:react`, `yarn test:express`, `yarn test:elysia`, `yarn test:nitro`, `yarn test:nextjs`)
+  - Run consumer install & runtime smoke tests across all 7 packages: `yarn test:smoke` (packs local tarballs and runs a clean `npm install` + CJS/ESM runtime + 4 `tsc` checks in a temp dir; use `yarn test:smoke:published -- --version=<ver>` or `--tag=alpha` to verify live npm registry packages)
   - Run live-DB integration tests: `yarn test:server:integration` (requires `NILEDB_*` env vars; gated to trusted CI runs so forks/Dependabot PRs don't fail; avoid leaving dirty/mutated fixtures behind)
 
 ## 2. Commits, Git Hooks & Branch Protection
@@ -45,7 +46,7 @@ Operational guide and repo-specific gotchas for AI agents and contributors worki
 
 ## 3. CI & Vercel Preview Deployments (`.github/workflows/test.yaml`)
 
-- The `deploy` job (`needs: [lint, typecheck, test]`) deploys `apps/nextjs-kitchensink` (`vercel.kitchensink.json`) and Storybook (`vercel.storybook.json`) to Vercel on PRs and is a **required status check** on `main`.
+- The `deploy` job (`needs: [lint, typecheck, test, smoke]`) deploys `apps/nextjs-kitchensink` (`vercel.kitchensink.json`) and Storybook (`vercel.storybook.json`) to Vercel on PRs and is a **required status check** on `main`.
 - **`VERCEL_TOKEN` is stored in GitHub *environment* secrets, NOT repository secrets:**
   - `auto-preview` environment (used for `OWNER`, `MEMBER`, `COLLABORATOR` PRs)
   - `preview` environment (used for external contributor PRs)
@@ -70,6 +71,7 @@ Operational guide and repo-specific gotchas for AI agents and contributors worki
   3. Grant `niledatabase/nile-js` Write/Admin access under GitHub Packages **Manage Actions access**.
   4. When configuring multiple packages on npmjs.com, confirm WebAuthn Security Key prompts **one tab at a time** — concurrent npm 2FA prompts invalidate each other.
 - **Verifying npm publishes:**
+  - `.github/workflows/publish.yaml` automatically runs a `verify-published` job (`needs: publish`) that waits for all 7 packages + their dist-tag on `registry.npmjs.org`, runs a clean `npm install` in an isolated temp directory, and executes CJS/ESM runtime + TypeScript consumer checks (`scripts/smoke-test-packages.mjs --mode=registry`).
   - `npm publish --provenance` indexes asynchronously (usually 2–5 minutes before dist-tags and `dist.attestations` / `_npmUser.trustedPublisher` appear on `registry.npmjs.org`).
   - Querying `/@niledatabase/<pkg>/<version>` too early can cause Fastly CDN to cache a temporary `404` — append a cache-buster query param (e.g. `?_=<timestamp>`) when verifying immediately after a run.
 
@@ -81,5 +83,5 @@ Keep these invariants in mind when refactoring or adding features:
 - **Per-request & tenant context isolation (`packages/server`, `packages/express`, `packages/elysia`, `packages/nextjs`):** Watch out for module/singleton mutable context (`lastUsedContext`, `#config.context`, process-wide `eventer`) and framework body parsers consuming request streams before forwarding (`#1045`, `#1049`, `#1050`, `#1059`, `#1061`).
 - **Tenant DB queries & pools (`packages/server`):** Never interpolate `tenantId`/`userId` directly into `SET nile.tenant_id` / `SET nile.user_id` SQL statements, and be careful around `DBManager` pool error/eviction paths (`#1044`, `#1058`).
 - **Auth & proxy security (`packages/server`):** Never treat non-2xx JSON payloads or null sessions as authenticated; validate upstream paths and origins (`#1046`, `#1047`, `#1048`).
-- **React & Client SDK (`packages/react`, `packages/client`):** Watch out for mutable Proxy snapshots with `useSyncExternalStore`, SSR singleton `QueryClient` sharing, duplicated `react`/`react-dom`/`@tanstack/react-query` in `dependencies` vs `peerDependencies`, and unvalidated redirect URLs (`#1052`, `#1053`, `#1056`, `#1062`, `#1063`).
+- **React & Client SDK (`packages/react`, `packages/client`):** Watch out for mutable Proxy snapshots with `useSyncExternalStore`, environment-dependent `getServerSnapshot()` values (never capture `auth.state.baseUrl` at module load because SSR falls back to `http://localhost:3000` while deployed browsers resolve `window.location.origin`, causing React #418 hydration mismatches), SSR singleton `QueryClient` sharing, duplicated `react`/`react-dom`/`@tanstack/react-query` in `dependencies` vs `peerDependencies`, and unvalidated redirect URLs (`#1052`, `#1053`, `#1056`, `#1062`, `#1063`).
 - **GitHub CLI bulk issue filing:** `gh issue create` uses GraphQL and intermittently returns HTTP `500` on bursts; prefer REST (`gh api repos/niledatabase/nile-js/issues --method POST`) with an idempotency check when filing multiple issues.

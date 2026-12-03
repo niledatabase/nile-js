@@ -28,7 +28,9 @@
     "test:express": "yarn workspace @niledatabase/express test",
     "test:elysia": "yarn workspace @niledatabase/elysia test",
     "test:nitro": "yarn workspace @niledatabase/nitro test",
-    "test:nextjs": "yarn workspace @niledatabase/nextjs test"
+    "test:nextjs": "yarn workspace @niledatabase/nextjs test",
+    "test:smoke": "node scripts/smoke-test-packages.mjs",
+    "test:smoke:published": "node scripts/smoke-test-packages.mjs --mode=registry"
   },
   "resolutions": {
     "tar": "^8.1.0",
@@ -56,7 +58,7 @@
     "typescript-eslint": "^8.74.0"
   },
   "lint-staged": {
-    "{packages,apps}/**/*.{mjs,js,ts,jsx,tsx}": "prettier --write"
+    "{packages,apps,scripts}/**/*.{mjs,js,ts,jsx,tsx}": "prettier --write"
   },
   "packageManager": "yarn@4.9.2"
 }
