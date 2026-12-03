@@ -6,6 +6,34 @@ import {
 } from '@niledatabase/server';
 import type { CTX, CTXHandlerType, Extension } from '@niledatabase/server';
 
+function isNextInternalError(err: unknown): boolean {
+  if (typeof err !== 'object' || err === null) {
+    return false;
+  }
+  const record = err as {
+    digest?: unknown;
+    $$typeof?: unknown;
+    cause?: unknown;
+  };
+  if (typeof record.digest === 'string') {
+    if (
+      record.digest === 'DYNAMIC_SERVER_USAGE' ||
+      record.digest === 'BAILOUT_TO_CLIENT_SIDE_RENDERING' ||
+      record.digest === 'HANGING_PROMISE_REJECTION' ||
+      record.digest.startsWith('NEXT_')
+    ) {
+      return true;
+    }
+  }
+  if (record.$$typeof === Symbol.for('react.postpone')) {
+    return true;
+  }
+  if ('cause' in record && record.cause) {
+    return isNextInternalError(record.cause);
+  }
+  return false;
+}
+
 async function nextJsHeaders({ set }: CTX) {
   try {
     const { cookies, headers } = await import('next/headers');
@@ -16,8 +44,14 @@ async function nextJsHeaders({ set }: CTX) {
       headers: new Headers(headersHelper),
       tenantId: tenantCookie?.value || undefined,
     });
-  } catch {
-    // Gracefully no-op outside a Next.js request scope (e.g., SSG, builds, scripts, or tests).
+  } catch (err) {
+    // Re-throw Next.js dynamic rendering / prerender bailout signals so App Router
+    // routes using Nile automatically opt into dynamic rendering instead of failing
+    // static prerendering at build time.
+    if (isNextInternalError(err)) {
+      throw err;
+    }
+    // Gracefully no-op outside a Next.js request scope (e.g., scripts, cron jobs, or tests).
   }
 }
 

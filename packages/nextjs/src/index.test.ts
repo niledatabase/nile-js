@@ -30,7 +30,7 @@ describe('@niledatabase/nextjs extension', () => {
     jest.clearAllMocks();
   });
 
-  it('gracefully no-ops outside a Next.js request scope (SSG/build/scripts)', async () => {
+  it('gracefully no-ops outside a Next.js request scope (scripts/cron/tests)', async () => {
     mockHeaders.mockRejectedValue(
       new Error('`headers` was called outside a request scope.')
     );
@@ -38,6 +38,19 @@ describe('@niledatabase/nextjs extension', () => {
 
     const context = await server.withContext(async (n) => n.getContext());
     expect(context.tenantId).toBe('default-tenant');
+  });
+
+  it('rethrows Next.js DYNAMIC_SERVER_USAGE signals so routes opt into dynamic rendering', async () => {
+    const dynamicErr = Object.assign(
+      new Error('Dynamic server usage: headers'),
+      { digest: 'DYNAMIC_SERVER_USAGE' }
+    );
+    mockHeaders.mockRejectedValue(dynamicErr);
+    const server = createServer();
+
+    await expect(
+      server.withContext(async (n) => n.getContext())
+    ).rejects.toMatchObject({ digest: 'DYNAMIC_SERVER_USAGE' });
   });
 
   it('hydrates headers and tenantId from Next.js request cookies', async () => {
