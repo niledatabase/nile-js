@@ -2396,7 +2396,7 @@ __metadata:
     "@storybook/addon-interactions": "npm:^8.6.19"
     "@storybook/addon-links": "npm:^8.6.19"
     "@storybook/addon-onboarding": "npm:^8.6.19"
-    "@storybook/addon-themes": "npm:^8.6.19"
+    "@storybook/addon-themes": "npm:^10.6.9"
     "@storybook/addon-webpack5-compiler-swc": "npm:^3.0.0"
     "@storybook/blocks": "npm:^8.6.19"
     "@storybook/react": "npm:^8.6.19"
@@ -4130,14 +4130,14 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@storybook/addon-themes@npm:^8.6.19":
-  version: 8.6.19
-  resolution: "@storybook/addon-themes@npm:8.6.19"
+"@storybook/addon-themes@npm:^10.6.9":
+  version: 10.6.9
+  resolution: "@storybook/addon-themes@npm:10.6.9"
   dependencies:
     ts-dedent: "npm:^2.0.0"
   peerDependencies:
-    storybook: ^8.6.19
-  checksum: 10/43bcfab656ba4f1c399b14db5caa634ffb478ce3b8afb27ac21ac2cc8da82e190efb75d6d84340b940145f761e56a1dc7444944cb22d705faaf859204508fa86
+    storybook: ^10.6.9
+  checksum: 10/c3a46a27282e70e68a34b1214cff93b599b21919af589d7280c768f06f57008b0ead5567b08c7ba2144ac882bf3dc85dc4d7353deb8b604df2b7bef737696e15
   languageName: node
   linkType: hard
 
