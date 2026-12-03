@@ -1,6 +1,6 @@
 import { ApiRoutePaths, ProxyPaths } from './utils/routes';
 
-export type Paths = ProxyPaths & ApiRoutePaths;
+export type Paths = ProxyPaths | ApiRoutePaths;
 
 export type Routes = {
   SIGNIN: string;

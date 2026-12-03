@@ -1,10 +1,10 @@
 {
   "extends": "../../tsconfig",
-  // see https://www.typescriptlang.org/tsconfig to better understand tsconfigs
   "include": ["src/**/*"],
   "compilerOptions": {
-    "jsx": "react",
-    "lib": ["dom", "esnext"],
-    "esModuleInterop": true
+    "jsx": "react-jsx",
+    "lib": ["dom", "dom.iterable", "esnext"],
+    "esModuleInterop": true,
+    "types": ["node", "jest"]
   }
 }

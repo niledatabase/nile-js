@@ -1,13 +1,14 @@
 {
   "compilerOptions": {
     "module": "esnext",
-    "moduleResolution": "node",
+    "moduleResolution": "bundler",
     "target": "esnext",
-    "lib": ["esnext", "dom"],
-    "jsx": "preserve",
+    "lib": ["esnext", "dom", "dom.iterable"],
+    "jsx": "react-jsx",
     "forceConsistentCasingInFileNames": true,
     "strict": true,
     "noEmit": true,
+    "skipLibCheck": true,
     "experimentalDecorators": true,
     "declaration": true,
     "declarationMap": true,
@@ -17,15 +18,25 @@
     "allowSyntheticDefaultImports": true,
     "noErrorTruncation": false,
     "allowJs": true,
+    "types": ["node", "react", "jest"],
     "paths": {
       "@niledatabase/react": ["./packages/react/src"],
       "@niledatabase/react/*": ["./packages/react/src/*"],
       "@niledatabase/server": ["./packages/server/src"],
       "@niledatabase/server/*": ["./packages/server/src/*"],
-      "@niledatabase/client": ["packages/client/src"]
-      
+      "@niledatabase/client": ["./packages/client/src"],
+      "@niledatabase/express": ["./packages/express/src"],
+      "@niledatabase/elysia": ["./packages/elysia/src"],
+      "@niledatabase/nextjs": ["./packages/nextjs/src"],
+      "@niledatabase/nitro": ["./packages/nitro/src"]
     }
   },
-  "exclude": ["**/node_modules", "**/.*/"],
-  "types": ["node", "react", "react-is/next", "jest"]
+  "exclude": [
+    "**/node_modules",
+    "**/dist",
+    "**/storybook-static",
+    "**/.next",
+    "**/.*/",
+    "apps/**"
+  ]
 }
