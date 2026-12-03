@@ -2394,7 +2394,7 @@ __metadata:
     "@radix-ui/react-tooltip": "npm:^1.2.7"
     "@storybook/addon-essentials": "npm:^8.6.19"
     "@storybook/addon-interactions": "npm:^8.6.19"
-    "@storybook/addon-links": "npm:^8.6.19"
+    "@storybook/addon-links": "npm:^10.6.9"
     "@storybook/addon-onboarding": "npm:^8.6.19"
     "@storybook/addon-themes": "npm:^8.6.19"
     "@storybook/addon-webpack5-compiler-swc": "npm:^3.0.0"
@@ -4081,19 +4081,21 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@storybook/addon-links@npm:^8.6.19":
-  version: 8.6.19
-  resolution: "@storybook/addon-links@npm:8.6.19"
+"@storybook/addon-links@npm:^10.6.9":
+  version: 10.6.9
+  resolution: "@storybook/addon-links@npm:10.6.9"
   dependencies:
     "@storybook/global": "npm:^5.0.0"
-    ts-dedent: "npm:^2.0.0"
   peerDependencies:
-    react: ^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0-beta
-    storybook: ^8.6.19
+    "@types/react": ^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0
+    react: ^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0
+    storybook: ^10.6.9
   peerDependenciesMeta:
+    "@types/react":
+      optional: true
     react:
       optional: true
-  checksum: 10/39d42cd2847adf88fee508cad2a83ed9ee75a41fb9cd43b4f7286b51c5213092b1d595315324a2b5b7ca7f6a5e2059bdc5aedafc50b38cd7b0d444012cc796d7
+  checksum: 10/2d8b84597efe59738c30cc53fe0dccb3cd3498459514cfdcfbd0c266463f86e358a4edcb6b94a8f46b58232d861639cf9799fd5e0029de4a63f322e69376b724
   languageName: node
   linkType: hard
 

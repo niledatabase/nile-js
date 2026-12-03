@@ -59,7 +59,7 @@
     "@niledatabase/client": "workspace:^",
     "@storybook/addon-essentials": "^8.6.19",
     "@storybook/addon-interactions": "^8.6.19",
-    "@storybook/addon-links": "^8.6.19",
+    "@storybook/addon-links": "^10.6.9",
     "@storybook/addon-onboarding": "^8.6.19",
     "@storybook/addon-themes": "^8.6.19",
     "@storybook/addon-webpack5-compiler-swc": "^3.0.0",
