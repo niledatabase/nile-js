@@ -176,9 +176,13 @@ const express = (
       debug(`[${method}] proxy: ${reqUrl}`);
 
       let response: Response;
+      const rawTenantId = req.params?.tenantId;
+      const tenantId =
+        (Array.isArray(rawTenantId) ? rawTenantId[0] : rawTenantId) ||
+        undefined;
       const context: PartialContext = {
         headers: new Headers(normalizeHeaders(req.headers)),
-        tenantId: req.params?.tenantId || undefined,
+        tenantId,
       };
       try {
         response = await instance.withContext(context, async (ctx) => {
@@ -258,7 +262,7 @@ async function extractRequestBody(
     return new Uint8Array(body);
   }
   if (body instanceof Uint8Array) {
-    return body;
+    return new Uint8Array(body);
   }
 
   // Express 4's express.json() initializes `req.body = {}` even when it skips
