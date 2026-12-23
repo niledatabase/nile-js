@@ -67,6 +67,15 @@ export function useTenantId(
   const { refetch } = useTenants({ ...params, disableQuery: true });
 
   useEffect(() => {
+    if (params?.activeTenant) {
+      setTenant(params.activeTenant);
+      if (useCookie) {
+        setCookie(TENANT_COOKIE, params.activeTenant);
+      }
+    }
+  }, [params?.activeTenant, useCookie]);
+
+  useEffect(() => {
     if (!tenant) {
       const tenantId = useCookie ? getCookie(TENANT_COOKIE) : null;
       if (tenantId) {
