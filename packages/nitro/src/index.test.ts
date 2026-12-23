@@ -198,4 +198,29 @@ describe('@niledatabase/nitro extension', () => {
       directCookie: 'nile.session-token=tok1',
     });
   });
+
+  it('strips untrusted client nile-origin headers and avoids setting tenantId: undefined when absent', async () => {
+    const app = createApp();
+    app.use(
+      '/check',
+      defineEventHandler(async (event) => {
+        return withNitroContext(event, () => ({
+          tenantId: serverCtx.get().tenantId,
+          nileOrigin: serverCtx.get().headers.get('nile-origin'),
+        }));
+      })
+    );
+
+    const webHandler = toWebHandler(app);
+    const res = await webHandler(
+      new Request('http://localhost/check', {
+        headers: { 'nile-origin': 'https://evil.example' },
+      })
+    );
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      tenantId: undefined,
+      nileOrigin: null,
+    });
+  });
 });

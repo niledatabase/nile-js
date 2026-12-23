@@ -86,11 +86,26 @@ function parseCookieString(cookieHeader?: string | null): Map<string, string> {
   return map;
 }
 
+function splitSetCookieEntries(entries: string[]): string[] {
+  const result: string[] = [];
+  for (const entry of entries) {
+    // Split comma-joined Set-Cookie headers without breaking Expires=Wed, 21 Oct ...
+    const parts = entry.split(/,\s*(?=[^;,\s]+=)/);
+    for (const part of parts) {
+      const trimmed = part.trim();
+      if (trimmed) {
+        result.push(trimmed);
+      }
+    }
+  }
+  return result;
+}
+
 function getResponseSetCookies(response: Response): string[] {
   if (typeof response.headers?.getSetCookie === 'function') {
     const cookies = response.headers.getSetCookie();
     if (cookies.length > 0) {
-      return cookies;
+      return splitSetCookieEntries(cookies);
     }
   }
   const collected: string[] = [];
@@ -101,7 +116,7 @@ function getResponseSetCookies(response: Response): string[] {
       }
     }
   }
-  return collected;
+  return splitSetCookieEntries(collected);
 }
 
 function resolveOrigin(
@@ -109,13 +124,16 @@ function resolveOrigin(
   config: Config,
   req?: Request
 ): string | undefined {
-  let origin = config.origin ?? config.serverOrigin ?? undefined;
+  let origin: string | undefined = config.origin ?? undefined;
   if (!origin && req?.url) {
     try {
       origin = new URL(req.url).origin;
     } catch {
       // ignore invalid req.url
     }
+  }
+  if (!origin) {
+    origin = config.serverOrigin ?? undefined;
   }
 
   if (response instanceof Response && response.status === 302) {
@@ -139,6 +157,32 @@ function resolveOrigin(
   return origin;
 }
 
+const PRESERVED_REQUEST_HEADERS = [
+  'host',
+  'x-forwarded-proto',
+  'x-forwarded-host',
+  'forwarded',
+  'authorization',
+  TENANT_COOKIE,
+  'nile.user-id',
+];
+
+function isExpiredCookieAttr(attr: string): boolean {
+  const trimmed = attr.trim();
+  const maxAgeMatch = trimmed.match(/^max-age\s*=\s*(-?\d+)$/i);
+  if (maxAgeMatch) {
+    return Number(maxAgeMatch[1]) <= 0;
+  }
+  const expiresMatch = trimmed.match(/^expires\s*=\s*(.+)$/i);
+  if (expiresMatch) {
+    const ts = Date.parse(expiresMatch[1].trim());
+    if (!Number.isNaN(ts) && ts <= Date.now()) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function buildMergedHeaders(
   response: RouteReturn,
   req?: Request,
@@ -155,7 +199,7 @@ function buildMergedHeaders(
       const name = pair.slice(0, eqIdx).trim();
       const value = pair.slice(eqIdx + 1).trim();
       const isClearing =
-        value === '' || attrs.some((a) => /^max-age\s*=\s*0$/i.test(a.trim()));
+        value === '' || attrs.some((a) => isExpiredCookieAttr(a));
       if (isClearing) {
         cookieMap.delete(name);
       } else if (name) {
@@ -165,6 +209,14 @@ function buildMergedHeaders(
   }
 
   const headers = new Headers();
+  if (req?.headers) {
+    for (const headerName of PRESERVED_REQUEST_HEADERS) {
+      const value = req.headers.get(headerName);
+      if (value) {
+        headers.set(headerName, value);
+      }
+    }
+  }
   if (cookieMap.size > 0) {
     const serialized = Array.from(cookieMap.entries())
       .map(([k, v]) => `${k}=${v}`)
@@ -175,7 +227,11 @@ function buildMergedHeaders(
     headers.set(HEADER_ORIGIN, origin);
   }
 
-  const tenantId = cookieMap.get(TENANT_COOKIE);
+  const tenantId =
+    cookieMap.get(TENANT_COOKIE) ??
+    cookieMap.get(`__Secure-${TENANT_COOKIE}`) ??
+    req?.headers?.get(TENANT_COOKIE) ??
+    undefined;
   return { headers, tenantId };
 }
 
@@ -212,6 +268,7 @@ export function updateConfig(
       typeof config.db?.password === 'string' ? config.db.password : undefined,
     databaseName: config.db?.database,
     origin,
+    tenantId: context.tenantId ?? undefined,
     headers: hasCookies ? context.headers : undefined,
     useLastContext: true,
   };

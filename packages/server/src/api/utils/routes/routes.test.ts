@@ -316,7 +316,7 @@ describe('routing, URLs, and Config.paths (#1048)', () => {
     } as RequestInit);
 
     const res = (await POST(req)) as Response;
-    expect(res.status).toBe(413);
+    expect(res.status).toBe(200);
     // Stream aborted early once >4096 bytes were read, well before 20 chunks
     expect(chunksEmitted).toBeLessThan(10);
   });
@@ -326,6 +326,12 @@ describe('routing, URLs, and Config.paths (#1048)', () => {
     h.append('set-cookie', 'foo_nile.session-token=fake; Path=/');
     h.append('set-cookie', 'nile.session-token=real=tok==; Path=/; HttpOnly');
     expect(parseToken(h)).toBe('nile.session-token=real=tok==');
+
+    const commaJoined = new Headers({
+      'set-cookie':
+        'nile.csrf-token=abc; Path=/, nile.session-token=xyz; Path=/; HttpOnly',
+    });
+    expect(parseToken(commaJoined)).toBe('nile.session-token=xyz');
 
     const noSpaceCookies = new Headers({
       cookie: `a=1;foo_nile.tenant-id=wrong;nile.tenant-id=${TENANT_ID}`,

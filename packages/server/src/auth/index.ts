@@ -7,7 +7,11 @@ import { fetchSignIn } from '../api/routes/auth/signin';
 import { fetchSignOut } from '../api/routes/auth/signout';
 import { fetchSignUp } from '../api/routes/signup';
 import { ActiveSession, JWT, Provider, ProviderName } from '../api/utils/auth';
-import { ctx, withNileContext } from '../api/utils/request-context';
+import {
+  ctx,
+  getActiveContext,
+  withNileContext,
+} from '../api/utils/request-context';
 import { NileAuthRoutes } from '../api/utils/routes';
 import { User } from '../users/types';
 import { Config } from '../utils/Config';
@@ -159,7 +163,10 @@ export default class Auth {
         });
         const res = await fetchSignOut(this.#config, body);
 
+        const nextHeaders = new Headers(ctx.get().headers);
+        nextHeaders.delete('cookie');
         ctx.set({ headers: null });
+        ctx.set({ headers: nextHeaders });
 
         return res;
       },
@@ -186,14 +193,22 @@ export default class Auth {
     payload: SignUpPayload,
     rawResponse?: boolean
   ): Promise<T> {
+    if (!this.#config.isScoped && !getActiveContext()) {
+      this.#logger.warn(
+        'auth.signUp() called on root Server outside withContext(); session cookies will not persist to subsequent calls on the root instance. Wrap sequential calls in nile.withContext(async (ctxNile) => ...).'
+      );
+    }
     return withNileContext(
       this.#config,
       async () => {
         const { email, password, ...params } = payload;
         // Signing up into an existing tenant requires the caller's session so
-        // nile-auth can verify tenant membership; otherwise start with fresh headers.
+        // nile-auth can verify tenant membership; otherwise start with fresh cookies.
         if (!params.tenantId) {
+          const preserved = new Headers(ctx.get().headers);
+          preserved.delete('cookie');
           ctx.set({ headers: null });
+          ctx.set({ headers: preserved });
         }
         if (!email || !password) {
           throw new Error(
@@ -439,9 +454,11 @@ export default class Auth {
       if (nextSessionToken) {
         cleaned.push(nextSessionToken);
       }
-      const updatedHeaders = new Headers();
+      const updatedHeaders = new Headers(ctx.get().headers);
       if (cleaned.length > 0) {
         updatedHeaders.set('cookie', cleaned.join('; '));
+      } else {
+        updatedHeaders.delete('cookie');
       }
       ctx.set({ headers: null });
       ctx.set({ headers: updatedHeaders });
@@ -492,6 +509,15 @@ export default class Auth {
     payload?: Request | { email: string; password: string },
     rawResponse?: boolean
   ): Promise<T> {
+    if (
+      !(payload instanceof Request) &&
+      !this.#config.isScoped &&
+      !getActiveContext()
+    ) {
+      this.#logger.warn(
+        'auth.signIn() called on root Server outside withContext(); session cookies will not persist to subsequent calls on the root instance. Wrap sequential calls in nile.withContext(async (ctxNile) => ...).'
+      );
+    }
     return withNileContext(this.#config, async () => {
       if (payload instanceof Request) {
         const body = new URLSearchParams(await payload.text());
@@ -524,7 +550,10 @@ export default class Auth {
         return (await fetchSignIn(this.#config, provider, params)) as T;
       }
 
+      const preservedSignInHeaders = new Headers(ctx.get().headers);
+      preservedSignInHeaders.delete('cookie');
       ctx.set({ headers: null });
+      ctx.set({ headers: preservedSignInHeaders });
 
       const { info, error } = this.#logger;
 
@@ -624,7 +653,12 @@ export default class Auth {
         ]
           .filter(Boolean)
           .join('; ');
-        const uHeaders = new Headers({ cookie });
+        const uHeaders = new Headers(headers);
+        if (cookie) {
+          uHeaders.set('cookie', cookie);
+        } else {
+          uHeaders.delete('cookie');
+        }
         ctx.set({ headers: null });
         ctx.set({ headers: uHeaders });
       } else {
@@ -675,6 +709,25 @@ export default class Auth {
   }
 }
 
+function findCookieInCandidates(
+  candidates: string[],
+  allowedNames: Set<string>
+): string | undefined {
+  for (const candidate of candidates) {
+    for (const segment of candidate.split(/;\s*/)) {
+      const trimmed = segment.trim();
+      if (!trimmed) continue;
+      const eqIdx = trimmed.indexOf('=');
+      if (eqIdx <= 0) continue;
+      const name = trimmed.slice(0, eqIdx).trim();
+      if (allowedNames.has(name)) {
+        return trimmed;
+      }
+    }
+  }
+  return undefined;
+}
+
 function extractNamedCookie(
   headers: Headers | undefined | void,
   baseName: string
@@ -694,35 +747,28 @@ function extractNamedCookie(
     }
   }
 
-  for (const candidate of setCookies) {
-    for (const segment of candidate.split(/;\s*/)) {
-      const trimmed = segment.trim();
-      if (!trimmed) continue;
-      const eqIdx = trimmed.indexOf('=');
-      if (eqIdx <= 0) continue;
-      const name = trimmed.slice(0, eqIdx).trim();
-      if (allowedNames.has(name)) {
-        return trimmed;
-      }
-    }
+  // First pass preserves literal commas inside individual cookie values;
+  // second pass handles comma-joined Set-Cookie strings from proxies/wrappers.
+  const directMatch = findCookieInCandidates(setCookies, allowedNames);
+  if (directMatch) {
+    return directMatch;
+  }
+  const expandedSetCookies = setCookies.flatMap((entry) =>
+    entry.split(/,\s*(?=[^;,\s]+=)/)
+  );
+  const commaSplitMatch = findCookieInCandidates(
+    expandedSetCookies,
+    allowedNames
+  );
+  if (commaSplitMatch) {
+    return commaSplitMatch;
   }
 
   const cookieHeader = headers.get('cookie');
   if (!cookieHeader) {
     return undefined;
   }
-  for (const part of cookieHeader.split(/;\s*/)) {
-    const trimmed = part.trim();
-    if (!trimmed) continue;
-    const eqIdx = trimmed.indexOf('=');
-    if (eqIdx <= 0) continue;
-    const name = trimmed.slice(0, eqIdx).trim();
-    if (allowedNames.has(name)) {
-      return trimmed;
-    }
-  }
-
-  return undefined;
+  return findCookieInCandidates([cookieHeader], allowedNames);
 }
 
 /**

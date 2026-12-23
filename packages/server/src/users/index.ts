@@ -69,12 +69,19 @@ export default class Users {
   async removeSelf(): Promise<Response> {
     return withNileContext(this.#config, async () => {
       const me = await this.getSelf();
-      if ('id' in me) {
-        const userId = (me as unknown as User).id;
-        ctx.set({ userId });
-      }
-      const res = await fetchMe(this.#config, 'DELETE');
+      const userId =
+        me && typeof me === 'object' && 'id' in me
+          ? (me as unknown as User).id
+          : undefined;
+      const res = await withNileContext(
+        this.#config,
+        async () => fetchMe(this.#config, 'DELETE'),
+        userId ? { overrides: { userId } } : {}
+      );
+      const currentHeaders = new Headers(ctx.get().headers);
+      currentHeaders.delete('cookie');
       ctx.set({ headers: null });
+      ctx.set({ headers: currentHeaders });
       return res;
     });
   }
@@ -201,20 +208,28 @@ async function verifyEmailAddress(
   user: User,
   callback: string
 ) {
-  const { headers } = ctx.get();
-  headers?.set('content-type', 'application/x-www-form-urlencoded');
-  ctx.set({ headers });
   const { csrfToken } = await getCsrf<{ csrfToken: string }>(config);
   const defaults = defaultCallbackUrl();
   const callbackUrl = callback ?? String(defaults.callbackUrl);
-  const res = await fetchVerifyEmail(
+  const res = await withNileContext(
     config,
-    'POST',
-    new URLSearchParams({
-      csrfToken,
-      email: user.email,
-      callbackUrl,
-    }).toString()
+    async () =>
+      fetchVerifyEmail(
+        config,
+        'POST',
+        new URLSearchParams({
+          csrfToken,
+          email: user.email,
+          callbackUrl,
+        }).toString()
+      ),
+    {
+      overrides: {
+        headers: new Headers({
+          'content-type': 'application/x-www-form-urlencoded',
+        }),
+      },
+    }
   );
   if (res.status > 299) {
     throw new Error(await res.text());

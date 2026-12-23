@@ -1,5 +1,5 @@
 'use client';
-import React from 'react';
+import * as React from 'react';
 
 import { Props } from '../types';
 import { cn } from '../../../lib/utils';
@@ -7,7 +7,7 @@ import { QueryClientBoundary } from '../../../lib/queryClient';
 
 import PasswordResetForm from './Form';
 
-export default function ResetPasswordForm(params: Props) {
+export default function ResetPasswordForm(params: Props): React.ReactElement {
   return (
     <QueryClientBoundary client={params.client}>
       <ResetForm {...params} />

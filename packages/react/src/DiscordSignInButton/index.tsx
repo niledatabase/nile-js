@@ -1,12 +1,14 @@
 'use client';
 
-import React from 'react';
+import * as React from 'react';
 
 import { ButtonProps } from '../../components/ui/button';
 import { SSOButton } from '../SSOButton';
 import { SSOButtonProps } from '../types';
 
-const DiscordSignInButton = (props: ButtonProps & SSOButtonProps) => (
+const DiscordSignInButton = (
+  props: ButtonProps & SSOButtonProps
+): React.ReactElement => (
   <SSOButton
     provider="discord"
     dataSlot="discord-button"

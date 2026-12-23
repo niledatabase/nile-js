@@ -69,7 +69,24 @@ describe('nile instance', () => {
     });
   });
 
-  it('runs parameterized set_config before returning a client from connect()', async () => {
+  it('accepts valid non-RFC-4122 PostgreSQL UUIDs (Nil, Max, seeded, hash-derived)', () => {
+    const config = makeConfig();
+    const db = new DBManager(config);
+
+    for (const validPgUuid of [
+      '00000000-0000-0000-0000-000000000000',
+      'ffffffff-ffff-ffff-ffff-ffffffffffff',
+      '00000000-0000-0000-0000-000000000001',
+      '11111111-1111-1111-1111-111111111111',
+    ]) {
+      ctx.run({ tenantId: validPgUuid }, () => {
+        expect(() => db.getConnection(config)).not.toThrow();
+      });
+    }
+    return db.clear(config);
+  });
+
+  it('runs SET nile.tenant_id and SET nile.user_id once per physical client before returning from connect() (#1091)', async () => {
     const config = makeConfig();
     const pool = new PoolWithLogger(config.db, config.logger, {
       tenantId: TENANT_UUID,
@@ -85,17 +102,21 @@ describe('nile instance', () => {
       .spyOn(pg.Pool.prototype, 'connect')
       .mockResolvedValue(mockClient as never);
 
-    const client = await pool.connect();
-    expect(client).toBe(mockClient);
+    const client1 = await pool.connect();
+    expect(client1).toBe(mockClient);
     expect(mockClient.query).toHaveBeenCalledTimes(1);
     expect(mockClient.query).toHaveBeenCalledWith(
-      "SELECT set_config('nile.tenant_id', $1, false), set_config('nile.user_id', $2, false)",
-      [TENANT_UUID, USER_UUID]
+      `SET nile.tenant_id = '${TENANT_UUID}'; SET nile.user_id = '${USER_UUID}'`
     );
+
+    // Subsequent checkout of the same warm physical client skips redundant SET roundtrip
+    const client2 = await pool.connect();
+    expect(client2).toBe(mockClient);
+    expect(mockClient.query).toHaveBeenCalledTimes(1);
     await pool.end();
   });
 
-  it('resets nile.user_id to NULL when only tenantId is provided', async () => {
+  it('runs SET nile.tenant_id and RESET nile.user_id when only tenantId is provided (#1091)', async () => {
     const config = makeConfig();
     const pool = new PoolWithLogger(config.db, config.logger, {
       tenantId: TENANT_UUID,
@@ -112,22 +133,21 @@ describe('nile instance', () => {
 
     await pool.connect();
     expect(mockClient.query).toHaveBeenCalledWith(
-      "SELECT set_config('nile.tenant_id', $1, false), set_config('nile.user_id', NULL, false)",
-      [TENANT_UUID]
+      `SET nile.tenant_id = '${TENANT_UUID}'; RESET nile.user_id`
     );
     await pool.end();
   });
 
-  it('aborts query and destroys client when set_config fails (preventing unscoped tenant bypass)', async () => {
+  it('aborts query and destroys client when SET context fails (preventing unscoped tenant bypass)', async () => {
     const config = makeConfig();
     const pool = new PoolWithLogger(config.db, config.logger, {
       tenantId: TENANT_UUID,
     });
 
-    const setConfigError = new Error('tenant does not exist');
+    const setContextError = new Error('tenant does not exist');
     const mockDone = jest.fn();
     const mockClient = {
-      query: jest.fn().mockRejectedValue(setConfigError),
+      query: jest.fn().mockRejectedValue(setContextError),
       release: mockDone,
       once: jest.fn(),
       removeListener: jest.fn(),
@@ -147,14 +167,13 @@ describe('nile instance', () => {
       'tenant does not exist'
     );
 
-    // Only set_config ran; caller query was never executed
+    // Only SET ran; caller query was never executed
     expect(mockClient.query).toHaveBeenCalledTimes(1);
     expect(mockClient.query).toHaveBeenCalledWith(
-      "SELECT set_config('nile.tenant_id', $1, false), set_config('nile.user_id', NULL, false)",
-      [TENANT_UUID]
+      `SET nile.tenant_id = '${TENANT_UUID}'; RESET nile.user_id`
     );
     // Client was destroyed via error release
-    expect(mockDone).toHaveBeenCalledWith(setConfigError);
+    expect(mockDone).toHaveBeenCalledWith(setContextError);
     await pool.end();
   });
 
@@ -288,6 +307,32 @@ describe('nile instance', () => {
     expect(db.connections.has(tenant3)).toBe(true);
     expect(end2).toHaveBeenCalledTimes(1);
     expect(end1).not.toHaveBeenCalled();
+
+    await db.clear(config);
+  });
+
+  it('never LRU-evicts the base pool (nile.db) when tenant pools exceed maxPools', async () => {
+    const tenant1 = '11111111-1111-4111-8111-111111111111';
+    const tenant2 = '22222222-2222-4222-8222-222222222222';
+    const config = makeConfig({ db: { maxPools: 2, idleTimeoutMillis: 0 } });
+    const db = new DBManager(config);
+
+    const basePool = db.getConnection(config, true);
+    const baseEnd = jest
+      .spyOn(basePool, 'end')
+      .mockResolvedValue(undefined as never);
+    const p1 = ctx.run({ tenantId: tenant1 }, () => db.getConnection(config));
+    const end1 = jest.spyOn(p1, 'end').mockResolvedValue(undefined as never);
+
+    // Adding tenant2 must evict tenant1, NOT base
+    ctx.run({ tenantId: tenant2 }, () => db.getConnection(config));
+    await Promise.resolve();
+
+    expect(db.connections.has('base')).toBe(true);
+    expect(db.connections.has(tenant1)).toBe(false);
+    expect(db.connections.has(tenant2)).toBe(true);
+    expect(baseEnd).not.toHaveBeenCalled();
+    expect(end1).toHaveBeenCalledTimes(1);
 
     await db.clear(config);
   });

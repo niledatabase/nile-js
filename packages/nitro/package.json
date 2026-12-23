@@ -22,7 +22,7 @@
   ],
   "sideEffects": false,
   "engines": {
-    "node": ">=20.0.0"
+    "node": ">=18.14.1"
   },
   "scripts": {
     "build": "tsup src/index.ts",
@@ -39,7 +39,7 @@
   },
   "peerDependencies": {
     "@niledatabase/server": "^5.2.0",
-    "h3": "^1"
+    "h3": "^1.9.0"
   },
   "devDependencies": {
     "@niledatabase/server": "workspace:^",

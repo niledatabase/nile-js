@@ -1,5 +1,6 @@
 'use client';
-import React, { useMemo } from 'react';
+import * as React from 'react';
+import { useMemo } from 'react';
 
 import {
   useSession,
@@ -14,7 +15,7 @@ export default function SignedOut({
   ...props
 }: SessionProviderProps & {
   className?: string;
-}) {
+}): React.ReactElement {
   const session = useMemo(() => {
     if (typeof Response !== 'undefined' && startSession instanceof Response) {
       return startSession.ok ? undefined : null;

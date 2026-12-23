@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import * as React from 'react';
 import { Slot, Slottable } from '@radix-ui/react-slot';
 import { Loader2 } from 'lucide-react';
 import { signIn } from '@niledatabase/client';
@@ -47,7 +47,7 @@ export function SSOButton({
   type = 'button',
   children,
   ...props
-}: SharedSSOButtonProps) {
+}: SharedSSOButtonProps): React.ReactElement {
   const useSlot = asChild && React.isValidElement(children);
 
   const handleClick = async (

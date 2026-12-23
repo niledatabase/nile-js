@@ -26,7 +26,7 @@ export function MultiFactorVerify({
   remove,
   signInHref = '/mfa',
   onSuccess,
-}: MfaVerifyFormProps) {
+}: MfaVerifyFormProps): React.ReactElement {
   const [values, setValues] = React.useState<string[]>(
     Array(CODE_LENGTH).fill('')
   );

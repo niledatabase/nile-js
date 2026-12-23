@@ -5,6 +5,7 @@ import {
   ctx as serverCtx,
   CTX,
   ExtensionState,
+  HEADER_ORIGIN,
   Server,
   Extension,
   PartialContext,
@@ -54,11 +55,16 @@ const express = (
     withContext: async (ctx: CTX) => {
       const stored = contextStore.getStore()?.get('context');
       if (stored) {
-        ctx.set({
+        const update: PartialContext = {
           headers: stored.headers ? new Headers(stored.headers) : new Headers(),
-          tenantId: stored.tenantId,
-          userId: stored.userId,
-        });
+        };
+        if (stored.tenantId !== undefined) {
+          update.tenantId = stored.tenantId;
+        }
+        if (stored.userId !== undefined) {
+          update.userId = stored.userId;
+        }
+        ctx.set(update);
       }
     },
 
@@ -83,15 +89,11 @@ const express = (
             const headers = new Headers(normalizeHeaders(req.headers));
             const store = new Map<string, PartialContext>();
             store.set('context', {
-              tenantId: undefined,
-              userId: undefined,
               headers,
             });
             serverCtx.run(
               {
                 headers: new Headers(headers),
-                tenantId: undefined,
-                userId: undefined,
               },
               () => contextStore.run(store, () => next())
             );
@@ -124,10 +126,21 @@ const express = (
         debug('routes configured');
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const handlers = instance.handlers as any;
-        app.get(paths.get, handlers.GET);
-        app.post(paths.post, handlers.POST);
-        app.put(paths.put, handlers.PUT);
-        app.delete(paths.delete, handlers.DELETE);
+        const wrapAsync =
+          (
+            handler: (
+              req: ExpressRequest,
+              res: ExpressResponse,
+              next: NextFunction
+            ) => unknown
+          ) =>
+          (req: ExpressRequest, res: ExpressResponse, next: NextFunction) => {
+            Promise.resolve(handler(req, res, next)).catch(next);
+          };
+        app.get(paths.get, wrapAsync(handlers.GET));
+        app.post(paths.post, wrapAsync(handlers.POST));
+        app.put(paths.put, wrapAsync(handlers.PUT));
+        app.delete(paths.delete, wrapAsync(handlers.DELETE));
       }
     },
 
@@ -147,103 +160,103 @@ const express = (
       const { error, debug } = instance.logger('[EXTENSION][express]');
       debug('handling response');
 
-      let reqUrl = '';
-      const method = (req.method || 'GET').toUpperCase();
       try {
-        reqUrl = `${req.protocol}://${req.get('host')}${req.originalUrl}`;
-      } catch {
-        // handled below
-      }
-
-      try {
-        new URL(reqUrl);
-      } catch {
-        throw new Error('Invalid URL — are you running Express?');
-      }
-
-      const normalizedHeaders = normalizeHeaders(req.headers, true);
-      const requestHeaders = new Headers(normalizedHeaders);
-      const init: RequestInit = { method, headers: requestHeaders };
-
-      if (METHODS_WITH_BODY.has(method)) {
-        const body = await extractRequestBody(req, requestHeaders);
-        if (body !== undefined) {
-          init.body = body;
+        let reqUrl = '';
+        const method = (req.method || 'GET').toUpperCase();
+        try {
+          reqUrl = `${req.protocol}://${req.get('host')}${req.originalUrl}`;
+        } catch {
+          // handled below
         }
-      }
 
-      const proxyRequest = new Request(reqUrl, init);
-      debug(`[${method}] proxy: ${reqUrl}`);
+        try {
+          new URL(reqUrl);
+        } catch {
+          throw new Error('Invalid URL — are you running Express?');
+        }
 
-      let response: Response;
-      const rawTenantId = req.params?.tenantId;
-      const tenantId =
-        (Array.isArray(rawTenantId) ? rawTenantId[0] : rawTenantId) ||
-        undefined;
-      const context: PartialContext = {
-        headers: new Headers(normalizeHeaders(req.headers)),
-        tenantId,
-      };
-      try {
-        response = await instance.withContext(context, async (ctx) => {
+        const normalizedHeaders = normalizeHeaders(req.headers, true);
+        const requestHeaders = new Headers(normalizedHeaders);
+        const init: RequestInit = { method, headers: requestHeaders };
+
+        if (METHODS_WITH_BODY.has(method)) {
+          const body = await extractRequestBody(req, requestHeaders);
+          if (body !== undefined) {
+            init.body = body;
+          }
+        }
+
+        const proxyRequest = new Request(reqUrl, init);
+        debug(`[${method}] proxy: ${reqUrl}`);
+
+        const rawTenantId = req.params?.tenantId;
+        const tenantId =
+          (Array.isArray(rawTenantId) ? rawTenantId[0] : rawTenantId) ||
+          undefined;
+        const context: PartialContext = {
+          headers: new Headers(normalizeHeaders(req.headers)),
+          ...(tenantId ? { tenantId } : {}),
+        };
+        const response = await instance.withContext(context, async (ctx) => {
           return (await ctx.handlers[
             method as 'GET' | 'POST' | 'PUT' | 'DELETE'
           ](proxyRequest, { disableExtensions: ['express'] })) as Response;
         });
+
+        if (!res) {
+          return response;
+        }
+
+        const newHeaders: Record<string, string | string[]> = {};
+        response.headers.forEach((value, key) => {
+          const lower = key.toLowerCase();
+          if (lower === 'set-cookie' || RESPONSE_STRIP_HEADERS.has(lower)) {
+            return;
+          }
+          if (newHeaders[key]) {
+            const prev = newHeaders[key];
+            newHeaders[key] = Array.isArray(prev)
+              ? [...prev, value]
+              : [prev, value];
+          } else {
+            newHeaders[key] = value;
+          }
+        });
+
+        const setCookies = response.headers.getSetCookie?.();
+        if (setCookies && setCookies.length > 0) {
+          newHeaders['set-cookie'] = setCookies;
+        } else {
+          const fallbackCookie = response.headers.get('set-cookie');
+          if (fallbackCookie) {
+            newHeaders['set-cookie'] = fallbackCookie;
+          }
+        }
+
+        if (!res.headersSent) {
+          debug('sending response');
+          res.status(response.status).set(newHeaders);
+          if (NULL_BODY_STATUSES.has(response.status)) {
+            if (typeof res.end === 'function') {
+              res.end();
+            } else {
+              res.send('');
+            }
+          } else {
+            const buf = Buffer.from(await response.arrayBuffer());
+            res.send(buf);
+          }
+        }
+
+        return ExtensionState.onHandleRequest;
       } catch (e) {
         error(e);
         if (typeof next === 'function') {
-          return next(e);
+          next(e);
+          return ExtensionState.onHandleRequest;
         }
         throw e;
       }
-
-      if (!res) {
-        return response;
-      }
-
-      const newHeaders: Record<string, string | string[]> = {};
-      response.headers.forEach((value, key) => {
-        const lower = key.toLowerCase();
-        if (lower === 'set-cookie' || RESPONSE_STRIP_HEADERS.has(lower)) {
-          return;
-        }
-        if (newHeaders[key]) {
-          const prev = newHeaders[key];
-          newHeaders[key] = Array.isArray(prev)
-            ? [...prev, value]
-            : [prev, value];
-        } else {
-          newHeaders[key] = value;
-        }
-      });
-
-      const setCookies = response.headers.getSetCookie?.();
-      if (setCookies && setCookies.length > 0) {
-        newHeaders['set-cookie'] = setCookies;
-      } else {
-        const fallbackCookie = response.headers.get('set-cookie');
-        if (fallbackCookie) {
-          newHeaders['set-cookie'] = fallbackCookie;
-        }
-      }
-
-      if (!res.headersSent) {
-        debug('sending response');
-        res.status(response.status).set(newHeaders);
-        if (NULL_BODY_STATUSES.has(response.status)) {
-          if (typeof res.end === 'function') {
-            res.end();
-          } else {
-            res.send('');
-          }
-        } else {
-          const buf = Buffer.from(await response.arrayBuffer());
-          res.send(buf);
-        }
-      }
-
-      return ExtensionState.onHandleRequest;
     },
   });
 };
@@ -269,12 +282,12 @@ async function extractRequestBody(
   // non-JSON content types (like application/x-www-form-urlencoded), leaving
   // the raw HTTP stream unconsumed and `req._body` falsy. Read the stream first
   // in that case instead of serializing `{}`.
-  const isUnparsedStream =
+  const hasParsedBody = Boolean((req as { _body?: boolean })._body);
+  const isStreamLike =
     typeof req.on === 'function' &&
-    typeof req[Symbol.asyncIterator] === 'function' &&
-    req.readable &&
-    !req.readableEnded &&
-    !(req as { _body?: boolean })._body;
+    typeof req[Symbol.asyncIterator] === 'function';
+  const isUnparsedStream =
+    isStreamLike && req.readable && !req.readableEnded && !hasParsedBody;
 
   const isEmptyPlainObject =
     body !== null &&
@@ -290,6 +303,15 @@ async function extractRequestBody(
     if (chunks.length > 0) {
       return new Uint8Array(Buffer.concat(chunks));
     }
+    if (isEmptyPlainObject && !hasParsedBody) {
+      return undefined;
+    }
+  }
+
+  // Express 4's body-parser initializes `req.body = {}` with `_body` falsy even
+  // on 0-byte bodiless requests (e.g. DELETE /api/tenants/:id or empty POST).
+  if (isEmptyPlainObject && !hasParsedBody && isStreamLike) {
+    return undefined;
   }
 
   if (body !== undefined && body !== null) {
@@ -300,7 +322,13 @@ async function extractRequestBody(
     ) {
       const params = new URLSearchParams();
       for (const [k, v] of Object.entries(body as Record<string, unknown>)) {
-        if (v !== undefined && v !== null) {
+        if (Array.isArray(v)) {
+          for (const item of v) {
+            if (item !== undefined && item !== null) {
+              params.append(k, String(item));
+            }
+          }
+        } else if (v !== undefined && v !== null) {
           params.append(k, String(v));
         }
       }
@@ -324,7 +352,12 @@ function normalizeHeaders(
     if (value === undefined) {
       continue;
     }
-    if (excludeHopByHop && HOP_BY_HOP_HEADERS.has(key.toLowerCase())) {
+    const lower = key.toLowerCase();
+    // Never trust client-supplied nile-origin headers on incoming HTTP requests
+    if (lower === HEADER_ORIGIN) {
+      continue;
+    }
+    if (excludeHopByHop && HOP_BY_HOP_HEADERS.has(lower)) {
       continue;
     }
     if (typeof value === 'string') {

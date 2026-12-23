@@ -464,4 +464,33 @@ describe('Server', () => {
       expect(res.status).toBe(400);
     }
   });
+
+  it('rejects Promise from query() instead of throwing synchronously when getConnection() fails', async () => {
+    mockGetConnection.mockImplementationOnce(() => {
+      throw new Error('Invalid tenantId: must be a valid UUID');
+    });
+    await expect(server.query('SELECT 1')).rejects.toThrow(/Invalid tenantId/);
+  });
+
+  it('preserves outer scoped handle isolation during nested scopedA.noContext() and scopedA.withContext()', async () => {
+    const scopedA = await server.withContext({ tenantId: TENANT_A });
+    await scopedA.noContext(async (admin) => {
+      expect(admin.getContext().tenantId).toBeUndefined();
+      expect(scopedA.getContext().tenantId).toBe(TENANT_A);
+    });
+    await scopedA.withContext({ tenantId: TENANT_B }, async (scopedB) => {
+      expect(scopedB.getContext().tenantId).toBe(TENANT_B);
+      expect(scopedA.getContext().tenantId).toBe(TENANT_A);
+    });
+  });
+
+  it('clears inherited userId when withContext explicitly clears tenantId', async () => {
+    const scoped = await server.withContext({
+      tenantId: TENANT_A,
+      userId: USER_A,
+    });
+    const cleared = await scoped.withContext({ tenantId: null });
+    expect(cleared.getContext().tenantId).toBeNull();
+    expect(cleared.getContext().userId).toBeUndefined();
+  });
 });

@@ -212,6 +212,130 @@ describeIntegration('api integration', () => {
 
     await nile.db.clearConnections();
   }, 30000);
+
+  it('executes tenant-aware table queries, transactions, and warm pool reuse against live Nile Postgres (#1091)', async () => {
+    const nile = new Server(config);
+    const tenantAId = generateUUIDv7();
+    const tenantBId = generateUUIDv7();
+    const suffix = `${Date.now()}_${Math.floor(Math.random() * 10000)}`;
+    const marker = `nile-1091-${suffix}`;
+    const tableName = `public.nile_sdk_smoke_${suffix}`;
+
+    await nile.db.query(
+      `CREATE TABLE ${tableName} (tenant_id uuid NOT NULL, id uuid DEFAULT gen_random_uuid(), title text NOT NULL, PRIMARY KEY (tenant_id, id))`
+    );
+    await nile.db.query(
+      'INSERT INTO public.tenants (id, name) VALUES ($1, $2)',
+      [tenantAId, `${marker}-A`]
+    );
+    await nile.db.query(
+      'INSERT INTO public.tenants (id, name) VALUES ($1, $2)',
+      [tenantBId, `${marker}-B`]
+    );
+
+    try {
+      const tenantANile = await nile.withContext({ tenantId: tenantAId });
+      const tenantBNile = await nile.withContext({ tenantId: tenantBId });
+
+      // Insert into tenant-aware table under tenant A and tenant B
+      await tenantANile.query(
+        `INSERT INTO ${tableName} (tenant_id, title) VALUES ($1, $2)`,
+        [tenantAId, `${marker}-row-A`]
+      );
+      await tenantBNile.query(
+        `INSERT INTO ${tableName} (tenant_id, title) VALUES ($1, $2)`,
+        [tenantBId, `${marker}-row-B`]
+      );
+
+      // Repeated warm queries & concurrent multi-tenant queries must preserve strict isolation
+      const [rowsA1, rowsA2, rowsB] = await Promise.all([
+        tenantANile.query<{ title: string }>(`SELECT title FROM ${tableName}`),
+        tenantANile.query<{ title: string }>(`SELECT title FROM ${tableName}`),
+        tenantBNile.query<{ title: string }>(`SELECT title FROM ${tableName}`),
+      ]);
+
+      expect(rowsA1.rows.map((r) => r.title)).toEqual([`${marker}-row-A`]);
+      expect(rowsA2.rows.map((r) => r.title)).toEqual([`${marker}-row-A`]);
+      expect(rowsB.rows.map((r) => r.title)).toEqual([`${marker}-row-B`]);
+
+      // Warm pool client survives a SQL error without losing tenant context
+      await expect(
+        tenantANile.query(`SELECT 1 / 0 FROM ${tableName}`)
+      ).rejects.toThrow(/division by zero/i);
+      const afterErr = await tenantANile.query<{ title: string }>(
+        `SELECT title FROM ${tableName}`
+      );
+      expect(afterErr.rows.map((r) => r.title)).toEqual([`${marker}-row-A`]);
+
+      // Transactions (ROLLBACK + COMMIT) with SET nile.tenant_id on Nile Postgres
+      const txClient = await nile.db.connect();
+      try {
+        await txClient.query(
+          `SET nile.tenant_id = '${tenantAId}'; RESET nile.user_id`
+        );
+        await txClient.query('BEGIN');
+        await txClient.query(
+          `INSERT INTO ${tableName} (tenant_id, title) VALUES ($1, $2)`,
+          [tenantAId, `${marker}-rolled-back`]
+        );
+        await txClient.query('ROLLBACK');
+        const afterRollback = await txClient.query<{ title: string }>(
+          `SELECT title FROM ${tableName} ORDER BY title`
+        );
+        expect(afterRollback.rows.map((r) => r.title)).toEqual([
+          `${marker}-row-A`,
+        ]);
+
+        await txClient.query('BEGIN');
+        await txClient.query(
+          `INSERT INTO ${tableName} (tenant_id, title) VALUES ($1, $2)`,
+          [tenantAId, `${marker}-committed`]
+        );
+        await txClient.query('COMMIT');
+        await txClient.query('RESET nile.tenant_id');
+      } finally {
+        txClient.release();
+      }
+      const afterCommit = await tenantANile.query<{ title: string }>(
+        `SELECT title FROM ${tableName} ORDER BY title`
+      );
+      expect(afterCommit.rows.map((r) => r.title)).toEqual([
+        `${marker}-committed`,
+        `${marker}-row-A`,
+      ]);
+
+      // Non-RFC-4122 PostgreSQL UUID tenant (all-zero version/variant nibbles, unique per run)
+      const customPgUuid = `00000000-0000-0000-0000-${randomString(6)}`;
+      await nile.db.query(
+        'INSERT INTO public.tenants (id, name) VALUES ($1, $2)',
+        [customPgUuid, `${marker}-custom-uuid`]
+      );
+      try {
+        const customNile = await nile.withContext({ tenantId: customPgUuid });
+        const customRows = await customNile.query(
+          `SELECT count(*)::int AS cnt FROM ${tableName}`
+        );
+        expect(customRows.rows[0].cnt).toBe(0);
+      } finally {
+        await nile.db.query('DELETE FROM public.tenants WHERE id = $1', [
+          customPgUuid,
+        ]);
+      }
+    } finally {
+      for (const tid of [tenantAId, tenantBId]) {
+        await nile.db
+          .query(`DELETE FROM ${tableName} WHERE tenant_id = $1`, [tid])
+          .catch(() => undefined);
+        await nile.db
+          .query('DELETE FROM public.tenants WHERE id = $1', [tid])
+          .catch(() => undefined);
+      }
+      await nile.db
+        .query(`DROP TABLE IF EXISTS ${tableName}`)
+        .catch(() => undefined);
+      await nile.db.clearConnections();
+    }
+  }, 30000);
 });
 
 async function initialDebugCleanup(nile: Server) {

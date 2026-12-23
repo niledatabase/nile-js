@@ -101,16 +101,21 @@ export default class Tenants {
   async delete<T = Response>(
     req: NileRequest<void> | { id?: string } | string | Tenant
   ): Promise<T | Response> {
-    return withNileContext(this.#config, async () => {
-      if (typeof req === 'string') {
-        ctx.set({ tenantId: req });
-      }
-      if (req != null && typeof req === 'object' && 'id' in req) {
-        ctx.set({ tenantId: req.id });
-      }
-      const res = await fetchTenant(this.#config, 'DELETE');
-      return res;
-    });
+    const tenantId =
+      typeof req === 'string'
+        ? req
+        : req != null && typeof req === 'object' && 'id' in req
+          ? req.id
+          : undefined;
+    const options = tenantId !== undefined ? { overrides: { tenantId } } : {};
+    return withNileContext(
+      this.#config,
+      async () => {
+        const res = await fetchTenant(this.#config, 'DELETE');
+        return res;
+      },
+      options
+    );
   }
 
   get<T = Tenant | Response>(): Promise<T>;
@@ -130,23 +135,29 @@ export default class Tenants {
     req: boolean | { id: string } | string | void,
     rawResponse?: boolean
   ): Promise<T> {
-    return withNileContext(this.#config, async () => {
-      if (typeof req === 'string') {
-        ctx.set({ tenantId: req });
-      } else if (req != null && typeof req === 'object' && 'id' in req) {
-        ctx.set({ tenantId: req.id });
-      }
-      const res = await fetchTenant(this.#config, 'GET');
-      if (rawResponse === true || req === true) {
-        return res as T;
-      }
+    const tenantId =
+      typeof req === 'string'
+        ? req
+        : req != null && typeof req === 'object' && 'id' in req
+          ? req.id
+          : undefined;
+    const options = tenantId !== undefined ? { overrides: { tenantId } } : {};
+    return withNileContext(
+      this.#config,
+      async () => {
+        const res = await fetchTenant(this.#config, 'GET');
+        if (rawResponse === true || req === true) {
+          return res as T;
+        }
 
-      try {
-        return await res?.clone().json();
-      } catch {
-        return res as T;
-      }
-    });
+        try {
+          return await res?.clone().json();
+        } catch {
+          return res as T;
+        }
+      },
+      options
+    );
   }
 
   async update(req: Partial<Tenant>, rawResponse: true): Promise<Response>;
@@ -164,28 +175,39 @@ export default class Tenants {
     req: Partial<Tenant>,
     rawResponse?: boolean
   ): Promise<T> {
-    return withNileContext(this.#config, async () => {
-      let res;
-      if (
-        req != null &&
-        typeof req === 'object' &&
-        ('name' in req || 'id' in req)
-      ) {
-        const { id, ...remaining } = req;
-        if (id) {
-          ctx.set({ tenantId: id });
+    const id =
+      req != null && typeof req === 'object' && 'id' in req
+        ? req.id
+        : undefined;
+    const options = id ? { overrides: { tenantId: id } } : {};
+    return withNileContext(
+      this.#config,
+      async () => {
+        let res;
+        if (
+          req != null &&
+          typeof req === 'object' &&
+          ('name' in req || 'id' in req)
+        ) {
+          const { id: _id, ...remaining } = req;
+          void _id;
+          res = await fetchTenant(
+            this.#config,
+            'PUT',
+            JSON.stringify(remaining)
+          );
         }
-        res = await fetchTenant(this.#config, 'PUT', JSON.stringify(remaining));
-      }
-      if (rawResponse) {
-        return res as T;
-      }
-      try {
-        return await res?.clone().json();
-      } catch {
-        return res as T;
-      }
-    });
+        if (rawResponse) {
+          return res as T;
+        }
+        try {
+          return await res?.clone().json();
+        } catch {
+          return res as T;
+        }
+      },
+      options
+    );
   }
 
   list<T = Tenant[] | Response>(): Promise<T>;
@@ -227,20 +249,25 @@ export default class Tenants {
       if (me && 'ok' in me && !me.ok) {
         return me as T;
       }
+      const overrides: ReqContext = {};
       try {
         const json = await me.json();
         if (json && typeof json === 'object' && 'id' in json) {
-          ctx.set({ userId: json.id });
+          overrides.userId = json.id;
         }
       } catch {
         // maybe there's already a context, let `fetchTenantUser` deal with it
       }
       if (typeof req === 'string') {
-        ctx.set({ tenantId: req });
+        overrides.tenantId = req;
       } else {
-        this.#handleContext(req);
+        Object.assign(overrides, this.#extractContextOverrides(req));
       }
-      return (await fetchTenantUser(this.#config, 'DELETE')) as T;
+      return (await withNileContext(
+        this.#config,
+        async () => fetchTenantUser(this.#config, 'DELETE'),
+        Object.keys(overrides).length > 0 ? { overrides } : {}
+      )) as T;
     });
   }
 
@@ -259,15 +286,19 @@ export default class Tenants {
     req: JoinTenantRequest,
     rawResponse?: boolean
   ): Promise<T> {
-    return withNileContext(this.#config, async () => {
-      if (typeof req === 'string') {
-        ctx.set({ userId: req });
-      } else {
-        this.#handleContext(req);
-      }
-      const res = await fetchTenantUser(this.#config, 'PUT');
-      return responseHandler(res, rawResponse);
-    });
+    const overrides: ReqContext =
+      typeof req === 'string'
+        ? { userId: req }
+        : this.#extractContextOverrides(req);
+    const options = Object.keys(overrides).length > 0 ? { overrides } : {};
+    return withNileContext(
+      this.#config,
+      async () => {
+        const res = await fetchTenantUser(this.#config, 'PUT');
+        return responseHandler(res, rawResponse);
+      },
+      options
+    );
   }
 
   /**
@@ -280,14 +311,19 @@ export default class Tenants {
     req: JoinTenantRequest,
     rawResponse?: boolean
   ): Promise<Response> {
-    return withNileContext(this.#config, async () => {
-      this.#handleContext(req);
-      if (typeof req === 'string') {
-        ctx.set({ userId: req });
-      }
-      const res = await fetchTenantUser(this.#config, 'DELETE');
-      return responseHandler(res, rawResponse);
-    });
+    const overrides: ReqContext =
+      typeof req === 'string'
+        ? { userId: req }
+        : this.#extractContextOverrides(req);
+    const options = Object.keys(overrides).length > 0 ? { overrides } : {};
+    return withNileContext(
+      this.#config,
+      async () => {
+        const res = await fetchTenantUser(this.#config, 'DELETE');
+        return responseHandler(res, rawResponse);
+      },
+      options
+    );
   }
   /**
    * List users for a tenant via `GET /api/tenants/{tenantId}/users`.
@@ -304,17 +340,21 @@ export default class Tenants {
     req?: boolean | { tenantId?: string },
     rawResponse?: boolean
   ): Promise<T> {
+    const overrides = this.#extractContextOverrides(req);
+    const options =
+      Object.keys(overrides).length > 0
+        ? { name: 'users', overrides }
+        : 'users';
     return withNileContext(
       this.#config,
       async () => {
-        this.#handleContext(req);
         const res = await fetchTenantUsers(this.#config, 'GET');
         return responseHandler(
           res,
           rawResponse || (typeof req === 'boolean' && req)
         ) as T;
       },
-      'users'
+      options
     );
   }
 
@@ -393,9 +433,6 @@ export default class Tenants {
           }
         }
 
-        const { headers } = ctx.get();
-        headers?.set('Content-Type', 'application/x-www-form-urlencoded');
-        ctx.set({ headers });
         const formParams = new URLSearchParams({
           identifier,
           csrfToken,
@@ -406,10 +443,16 @@ export default class Tenants {
         if (redirectUrl) {
           formParams.set('redirectUrl', redirectUrl);
         }
-        const res = await fetchInvite(
+        const res = await withNileContext(
           this.#config,
-          'POST',
-          formParams.toString()
+          async () => fetchInvite(this.#config, 'POST', formParams.toString()),
+          {
+            overrides: {
+              headers: new Headers({
+                'Content-Type': 'application/x-www-form-urlencoded',
+              }),
+            },
+          }
         );
         return responseHandler(res, rawResponse);
       },
@@ -472,17 +515,21 @@ export default class Tenants {
     });
   }
 
-  #handleContext(req: JoinTenantRequest | boolean | undefined) {
+  #extractContextOverrides(
+    req: JoinTenantRequest | boolean | undefined
+  ): ReqContext {
+    const overrides: ReqContext = {};
     if (req != null && typeof req === 'object') {
       if ('tenantId' in req) {
-        ctx.set({ tenantId: req.tenantId });
+        overrides.tenantId = req.tenantId;
       }
       if ('userId' in req) {
-        ctx.set({ userId: req.userId });
+        overrides.userId = req.userId;
       } else if ('id' in req) {
-        ctx.set({ userId: req.id });
+        overrides.userId = req.id;
       }
     }
+    return overrides;
   }
 }
 

@@ -131,6 +131,7 @@ export default class Authorizer {
   #logger: LoggerInstance;
   #inFlightSession: Promise<NonErrorSession | null> | null = null;
   requestInit?: RequestInit;
+  allowedOrigins?: string[];
   addListener: (cb: Listener) => void;
   removeListener: (cb: Listener) => void;
   status: null | State;
@@ -139,7 +140,9 @@ export default class Authorizer {
       createObservableObject<AuthState>(
         {
           basePath: parseBasePath(config?.basePath),
-          baseUrl: parseUrl(config?.baseUrl).origin,
+          baseUrl: config?.baseUrl
+            ? normalizeBaseUrl(config.baseUrl)
+            : parseUrl(undefined).origin,
           lastSync: 0,
           getSession: (...args: any[]) => this.getSession(...args),
           session: undefined,
@@ -149,10 +152,32 @@ export default class Authorizer {
         'auth'
       );
     this.state = proxy;
+    this.allowedOrigins = config?.allowedOrigins;
     this.addListener = addListener;
     this.removeListener = removeListener;
     this.#logger = logger(this);
     this.status = null;
+  }
+
+  #buildAllowedOrigins(
+    effectiveBaseUrl?: string,
+    extraOrigins?: string[]
+  ): string[] {
+    const origins: string[] = [];
+    if (this.allowedOrigins?.length) {
+      origins.push(...this.allowedOrigins);
+    }
+    if (extraOrigins?.length) {
+      origins.push(...extraOrigins);
+    }
+    if (effectiveBaseUrl) {
+      try {
+        origins.push(new URL(effectiveBaseUrl, getDefaultOrigin()).origin);
+      } catch {
+        // ignore invalid baseUrl
+      }
+    }
+    return origins;
   }
 
   #isSessionCacheFresh(): boolean {
@@ -221,8 +246,9 @@ export default class Authorizer {
     if (config?.basePath) {
       this.state.basePath = parseBasePath(config.basePath);
     }
-    if (config?.baseUrl) this.baseUrl = parseUrl(config.baseUrl).origin;
+    if (config?.baseUrl) this.baseUrl = normalizeBaseUrl(config.baseUrl);
     if (config?.init) this.requestInit = config.init;
+    if (config?.allowedOrigins) this.allowedOrigins = config.allowedOrigins;
 
     return this;
   }
@@ -375,14 +401,51 @@ export default class Authorizer {
       const fallbackClone =
         typeof res.clone === 'function' ? res.clone() : undefined;
       const contentType = res.headers?.get?.('content-type');
-      if (
-        contentType &&
-        !contentType.toLowerCase().includes('application/json') &&
-        !contentType.toLowerCase().includes('+json')
-      ) {
+      const isJsonContentType =
+        !contentType ||
+        contentType.toLowerCase().includes('application/json') ||
+        contentType.toLowerCase().includes('+json');
+
+      if (!isJsonContentType) {
         const text = typeof res.text === 'function' ? await res.text() : '';
-        const errorUrl = resolveUrl(url);
-        if (!res.ok && text) {
+        if (text) {
+          try {
+            const parsed = JSON.parse(text);
+            if (parsed !== null && typeof parsed === 'object') {
+              if (res.ok) {
+                return {
+                  data: parsed as T,
+                  status: res.status,
+                  ok: res.ok,
+                  url: res.url,
+                };
+              }
+              const errUrl =
+                'url' in parsed
+                  ? String((parsed as { url?: unknown }).url ?? '')
+                  : (res.url ?? '');
+              return {
+                data: parsed as T,
+                status: res.status,
+                ok: res.ok,
+                url: errUrl,
+              };
+            }
+          } catch {
+            // not JSON — fall through to text/redirect handling
+          }
+        }
+        if (res.ok) {
+          const resolvedUrl = res.url || filledUrl;
+          return {
+            data: { url: resolvedUrl } as unknown as T,
+            status: res.status,
+            ok: res.ok,
+            url: resolvedUrl,
+          };
+        }
+        const errorUrl = resolveUrl(res.url || url);
+        if (text) {
           errorUrl.searchParams.set('error', text);
         }
         return {
@@ -468,18 +531,24 @@ export default class Authorizer {
   }
 
   async getSession(params?: GetSessionParams): Promise<NonErrorSession> {
-    const hasCustomCallConfig = Boolean(
-      params?.baseUrl || params?.basePath || params?.init
-    );
-    if (!hasCustomCallConfig && this.status === State.SESSION) {
-      return this.#inFlightSession ?? this.state.session ?? null;
-    }
-
-    const { apiBaseUrl, requestInit } = this.#resolveCallConfig({
+    const {
+      apiBaseUrl,
+      baseUrl: effectiveBaseUrl,
+      basePath: effectiveBasePath,
+      requestInit,
+    } = this.#resolveCallConfig({
       baseUrl: params?.baseUrl,
       basePath: params?.basePath,
       init: params?.init,
     });
+    const hasCustomCallConfig =
+      effectiveBaseUrl !== this.baseUrl ||
+      effectiveBasePath !== this.state.basePath ||
+      requestInit !== this.requestInit;
+
+    if (!hasCustomCallConfig && this.status === State.SESSION) {
+      return this.#inFlightSession ?? this.state.session ?? null;
+    }
 
     const forceFetch =
       params?.event === 'storage' ||
@@ -499,9 +568,18 @@ export default class Authorizer {
       this.status = State.SESSION;
     }
 
+    const isBackgroundRevalidation =
+      this.state.session !== undefined ||
+      params?.event === 'visibilitychange' ||
+      params?.event === 'poll' ||
+      params?.event === 'timer' ||
+      params?.event === 'storage';
+
     const run = async (): Promise<NonErrorSession> => {
       try {
-        this.state.loading = true;
+        if (!isBackgroundRevalidation) {
+          this.state.loading = true;
+        }
 
         const session = await this.#fetchData<NonErrorSession | undefined>(
           `${apiBaseUrl}/auth/session`,
@@ -541,7 +619,9 @@ export default class Authorizer {
   }
 
   async refreshSession() {
-    this.state.loading = true;
+    if (this.state.session === undefined) {
+      this.state.loading = true;
+    }
     try {
       const session = await this.#fetchData<NonErrorSession | undefined>(
         `${this.apiBaseUrl}/auth/session`
@@ -576,8 +656,8 @@ export default class Authorizer {
       fetchUrl,
       basePath,
       init,
+      allowedOrigins,
     } = options ?? {};
-    const safeCallbackUrl = sanitizeRedirectUrl(callbackUrl);
     const {
       apiBaseUrl,
       baseUrl: effectiveBaseUrl,
@@ -588,6 +668,13 @@ export default class Authorizer {
       basePath,
       auth,
       init,
+    });
+    const resolvedAllowedOrigins = this.#buildAllowedOrigins(
+      effectiveBaseUrl,
+      allowedOrigins
+    );
+    const safeCallbackUrl = sanitizeRedirectUrl(callbackUrl, {
+      allowedOrigins: resolvedAllowedOrigins,
     });
 
     const csrfToken = await this.getCsrfToken(
@@ -626,7 +713,9 @@ export default class Authorizer {
       return undefined as R extends true ? undefined : SignOutResponse;
     }
     if (shouldRedirect) {
-      const url = sanitizeRedirectUrl(res?.data?.url ?? safeCallbackUrl);
+      const url = sanitizeRedirectUrl(res?.data?.url ?? safeCallbackUrl, {
+        allowedOrigins: resolvedAllowedOrigins,
+      });
       navigateTo(url);
       return undefined as R extends true ? undefined : SignOutResponse;
     }
@@ -673,10 +762,9 @@ export default class Authorizer {
       init,
       auth,
       redirect = true,
+      allowedOrigins,
       ...remaining
     } = options ?? {};
-    const safeCallbackUrl = sanitizeRedirectUrl(callbackUrl);
-    const safeResetUrl = sanitizeRedirectUrl(resetUrl);
 
     const {
       apiBaseUrl,
@@ -687,6 +775,16 @@ export default class Authorizer {
       baseUrl,
       auth,
       init,
+    });
+    const resolvedAllowedOrigins = this.#buildAllowedOrigins(
+      effectiveBaseUrl,
+      allowedOrigins
+    );
+    const safeCallbackUrl = sanitizeRedirectUrl(callbackUrl, {
+      allowedOrigins: resolvedAllowedOrigins,
+    });
+    const safeResetUrl = sanitizeRedirectUrl(resetUrl, {
+      allowedOrigins: resolvedAllowedOrigins,
     });
 
     const providers = await this.getProviders(
@@ -768,7 +866,9 @@ export default class Authorizer {
       const error = extractErrorParam(data?.data?.url);
 
       if (!error) {
-        const url = sanitizeRedirectUrl(data?.data?.url ?? safeCallbackUrl);
+        const url = sanitizeRedirectUrl(data?.data?.url ?? safeCallbackUrl, {
+          allowedOrigins: resolvedAllowedOrigins,
+        });
         navigateTo(url);
         return;
       }
@@ -778,6 +878,7 @@ export default class Authorizer {
       const candidate = data?.data?.url ?? safeCallbackUrl;
       const url = sanitizeRedirectUrl(candidate, {
         allowExternalOrigin: !isSupportingReturn && Boolean(data?.data?.url),
+        allowedOrigins: resolvedAllowedOrigins,
       });
       navigateTo(url);
       return;
@@ -907,7 +1008,12 @@ export default class Authorizer {
       }
 
       if (shouldRedirect) {
-        const url = sanitizeRedirectUrl(callbackUrl);
+        const url = sanitizeRedirectUrl(callbackUrl, {
+          allowedOrigins: this.#buildAllowedOrigins(
+            effectiveBaseUrl,
+            (options as { allowedOrigins?: string[] })?.allowedOrigins
+          ),
+        });
         navigateTo(url);
       }
     }
@@ -1102,7 +1208,7 @@ export default class Authorizer {
         effectiveInit = params.auth.requestInit;
       }
       if (params.auth.state?.baseUrl) {
-        effectiveBaseUrl = parseUrl(params.auth.state.baseUrl).origin;
+        effectiveBaseUrl = normalizeBaseUrl(params.auth.state.baseUrl);
       }
       if (
         'basePath' in (params.auth.state ?? {}) &&
@@ -1118,7 +1224,7 @@ export default class Authorizer {
       effectiveBasePath = parseBasePath(params.basePath);
     }
     if (params?.baseUrl) {
-      effectiveBaseUrl = parseUrl(params.baseUrl).origin;
+      effectiveBaseUrl = normalizeBaseUrl(params.baseUrl);
     }
     if (params?.init) {
       if (effectiveInit) {
@@ -1151,6 +1257,26 @@ export interface InternalUrl {
   base: string;
   /** @default "http://localhost:3000/api/auth" */
   toString: () => string;
+}
+
+export function normalizeBaseUrl(baseUrl: string): string {
+  const trimmed = baseUrl.trim();
+  if (!trimmed) {
+    return '';
+  }
+  if (trimmed.startsWith('/')) {
+    return trimmed.replace(/\/+$/, '');
+  }
+  const withScheme = /^https?:\/\//i.test(trimmed)
+    ? trimmed
+    : `https://${trimmed}`;
+  try {
+    const parsed = new URL(withScheme);
+    const cleanPath = parsed.pathname.replace(/\/+$/, '');
+    return cleanPath ? `${parsed.origin}${cleanPath}` : parsed.origin;
+  } catch {
+    return trimmed.replace(/\/+$/, '');
+  }
 }
 
 export function parseBasePath(basePath?: string): string {

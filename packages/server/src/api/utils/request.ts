@@ -89,22 +89,44 @@ export default async function request(
     updatedHeaders.set(HEADER_ORIGIN, config.origin);
   } else {
     // Never trust client-supplied nile-origin headers on incoming requests.
-    // Derive origin from server-side context host header or incoming request URL origin.
+    // Honor server-side HEADER_ORIGIN from active ALS context (adapters strip
+    // untrusted client nile-origin headers before storing into context), or
+    // derive origin from validated forwarded/host headers or incoming request URL.
     const { headers } = ctx.get();
-    const host = headers.get('host');
-    if (host && isSafeHost(host)) {
-      const serverSideOrigin = `${getProtocolFromHeaders(headers)}://${host}`;
-      updatedHeaders.set(HEADER_ORIGIN, serverSideOrigin);
-
-      debug(`Obtained origin from server side headers ${serverSideOrigin}`);
+    const ctxOrigin = parseSafeOrigin(headers.get(HEADER_ORIGIN));
+    if (ctxOrigin) {
+      updatedHeaders.set(HEADER_ORIGIN, ctxOrigin);
+      debug(`Obtained origin from server context header ${ctxOrigin}`);
     } else {
-      const reqOrigin =
-        config.routePrefix !== DEFAULT_PREFIX
-          ? `${requestUrl.origin}${config.routePrefix}`
-          : requestUrl.origin;
+      const forwardedHost = headers
+        .get('x-forwarded-host')
+        ?.split(',')[0]
+        ?.trim();
+      const rawHost = headers.get('host')?.trim();
+      const host =
+        forwardedHost && isSafeHost(forwardedHost)
+          ? forwardedHost
+          : rawHost && isSafeHost(rawHost)
+            ? rawHost
+            : undefined;
+      if (host) {
+        const baseOrigin = `${getProtocolFromHeaders(headers, requestUrl)}://${host}`;
+        const serverSideOrigin =
+          config.routePrefix !== DEFAULT_PREFIX
+            ? `${baseOrigin}${config.routePrefix}`
+            : baseOrigin;
+        updatedHeaders.set(HEADER_ORIGIN, serverSideOrigin);
 
-      updatedHeaders.set(HEADER_ORIGIN, reqOrigin);
-      debug(`Obtained origin from request ${reqOrigin}`);
+        debug(`Obtained origin from server side headers ${serverSideOrigin}`);
+      } else {
+        const reqOrigin =
+          config.routePrefix !== DEFAULT_PREFIX
+            ? `${requestUrl.origin}${config.routePrefix}`
+            : requestUrl.origin;
+
+        updatedHeaders.set(HEADER_ORIGIN, reqOrigin);
+        debug(`Obtained origin from request ${reqOrigin}`);
+      }
     }
   }
   const params = { ...init };
@@ -231,6 +253,22 @@ function mergeQueryParams(
   }
 }
 
+function parseSafeOrigin(value: string | null): string | undefined {
+  if (!value) {
+    return undefined;
+  }
+  try {
+    const parsed = new URL(value.trim());
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return undefined;
+    }
+    const cleanPath = parsed.pathname.replace(/\/+$/, '');
+    return cleanPath ? `${parsed.origin}${cleanPath}` : parsed.origin;
+  } catch {
+    return undefined;
+  }
+}
+
 function isSafeHost(host: string): boolean {
   return (
     host.length > 0 &&
@@ -241,7 +279,8 @@ function isSafeHost(host: string): boolean {
 }
 
 function getProtocolFromHeaders(
-  headers: Headers | Record<string, string>
+  headers: Headers | Record<string, string>,
+  requestUrl?: URL
 ): 'http' | 'https' {
   const get = (key: string) =>
     headers instanceof Headers ? headers.get(key) : headers[key.toLowerCase()];
@@ -265,6 +304,11 @@ function getProtocolFromHeaders(
         return proto;
       }
     }
+  }
+
+  // Check incoming request URL protocol (handles direct-TLS OAuth GET callbacks without Referer)
+  if (requestUrl?.protocol === 'https:') {
+    return 'https';
   }
 
   // Check referer or origin

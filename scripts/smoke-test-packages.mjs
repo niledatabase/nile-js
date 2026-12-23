@@ -267,7 +267,6 @@ function writeConsumerFiles(consumerDir, nileSpecs) {
     private: true,
     dependencies: {
       ...nileSpecs,
-      '@tanstack/react-query': '^5.83.0',
       elysia: '^1.4.32',
       express: '^5.3.0',
       h3: '^1.15.11',
@@ -278,6 +277,7 @@ function writeConsumerFiles(consumerDir, nileSpecs) {
     devDependencies: {
       '@types/express': '^5.0.0',
       '@types/node': '^22.0.0',
+      '@types/pg': '^8.11.0',
       '@types/react': '^19.1.0',
       '@types/react-dom': '^19.1.0',
       typescript: '^5.9.3',
@@ -444,6 +444,37 @@ export { auth, status, safeUrl, req, res };
           jsx: 'react-jsx',
         },
         files: ['check-bundler.ts'],
+      },
+      null,
+      2
+    )
+  );
+  fs.writeFileSync(
+    path.join(consumerDir, 'check-node10.ts'),
+    `
+import { Nile, ctx, Server } from '@niledatabase/server';
+import { Authorizer, sanitizeRedirectUrl } from '@niledatabase/client';
+import { SessionProvider, SignInForm, Google, TenantSelector } from '@niledatabase/react';
+
+export { Nile, ctx, Server, Authorizer, sanitizeRedirectUrl, SessionProvider, SignInForm, Google, TenantSelector };
+`
+  );
+  fs.writeFileSync(
+    path.join(consumerDir, 'tsconfig.node10.json'),
+    JSON.stringify(
+      {
+        compilerOptions: {
+          module: 'commonjs',
+          moduleResolution: 'node',
+          target: 'es2022',
+          esModuleInterop: false,
+          allowSyntheticDefaultImports: false,
+          strict: true,
+          noEmit: true,
+          skipLibCheck: false,
+          jsx: 'react-jsx',
+        },
+        files: ['check-node10.ts'],
       },
       null,
       2
@@ -1055,6 +1086,7 @@ async function main() {
       'tsconfig.cjs.json',
       'tsconfig.bundler.json',
       'tsconfig.browser.json',
+      'tsconfig.node10.json',
     ]) {
       run(tscBin, ['-p', cfg], consumerDir);
       console.log(`✓ TypeScript consumer check passed: ${cfg}`);

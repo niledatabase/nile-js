@@ -257,4 +257,84 @@ describe('SessionProvider reactivity', () => {
       auth.state.basePath = previousBasePath;
     }
   });
+
+  it('does not revert status to loading or unmount children during background visibilitychange refetches', async () => {
+    let resolveBackground!: (v: unknown) => void;
+    const backgroundPromise = new Promise((r) => {
+      resolveBackground = r;
+    });
+
+    const fetchMock = jest
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        clone: () => ({ ok: true }),
+        json: async () => ({
+          id: 'user-1',
+          email: 'alice@example.com',
+          expires: '2099-01-01T00:00:00Z',
+          user: { id: 'user-1', email: 'alice@example.com' },
+        }),
+      })
+      .mockImplementationOnce(() => backgroundPromise);
+    global.fetch = fetchMock as unknown as typeof fetch;
+
+    const mountCount = jest.fn();
+    function ChildInput() {
+      React.useEffect(() => {
+        mountCount();
+      }, []);
+      const { status } = useSession();
+      return <span data-testid="child-status">{status}</span>;
+    }
+
+    render(
+      <SessionProvider baseUrl="http://localhost:3000">
+        <ChildInput />
+      </SessionProvider>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('child-status').textContent).toBe(
+        'authenticated'
+      );
+    });
+    expect(mountCount).toHaveBeenCalledTimes(1);
+
+    // Expire the 5s cache and simulate returning to the tab
+    auth.state.lastSync = Date.now() - 10_000;
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      value: 'visible',
+    });
+
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+
+    // While background refetch is in flight, status must remain authenticated (never flash loading)
+    expect(screen.getByTestId('child-status').textContent).toBe(
+      'authenticated'
+    );
+    expect(mountCount).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      resolveBackground({
+        ok: true,
+        clone: () => ({ ok: true }),
+        json: async () => ({
+          id: 'user-1',
+          email: 'alice@example.com',
+          expires: '2099-01-01T00:00:00Z',
+          user: { id: 'user-1', email: 'alice@example.com' },
+        }),
+      });
+      await backgroundPromise;
+    });
+
+    expect(screen.getByTestId('child-status').textContent).toBe(
+      'authenticated'
+    );
+    expect(mountCount).toHaveBeenCalledTimes(1);
+  });
 });

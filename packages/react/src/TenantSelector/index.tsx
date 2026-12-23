@@ -1,5 +1,6 @@
 'use client';
-import React, { useCallback, useEffect, useState } from 'react';
+import * as React from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { QueryClient, useMutation } from '@tanstack/react-query';
 import { ArrowLeftRight, ChevronDown, Plus } from 'lucide-react';
 import { useForm } from 'react-hook-form';
@@ -41,7 +42,9 @@ import { ComponentProps, Tenant } from './types';
 
 export { useTenantId, useTenants } from './hooks';
 
-export default function TenantSelector(props: ComponentProps) {
+export default function TenantSelector(
+  props: ComponentProps
+): React.ReactElement {
   const { client } = props ?? {};
   return (
     <QueryClientBoundary client={client}>
@@ -54,6 +57,7 @@ function SelectTenant(props: ComponentProps) {
   const {
     data: tenants = props.tenants ?? [],
     isLoading,
+    isFetching,
     refetch,
   } = useTenants(props);
   const {
@@ -68,13 +72,19 @@ function SelectTenant(props: ComponentProps) {
   const tenant = tenants.find((t) => t.id === tenantId);
 
   useEffect(() => {
-    // set the first tenant if no tenant is selected
-    if (!props.tenants?.length && tenants?.length > 0 && !tenant) {
+    // Set the first tenant if no tenant is selected, but wait until any
+    // in-flight refetch settles so stale cache does not clobber a newly created activeTenant.
+    if (
+      !isFetching &&
+      !props.tenants?.length &&
+      tenants?.length > 0 &&
+      !tenant
+    ) {
       setActiveTenant(tenants[0].id);
     }
     // only react to `useTenants`
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [props.tenants?.length, tenants]);
+  }, [isFetching, props.tenants?.length, tenants]);
 
   if (!isLoading && tenants.length === 0) {
     // the user isn't part of any tenants, so ask them to add one

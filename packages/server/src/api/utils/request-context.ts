@@ -1,4 +1,4 @@
-import { AsyncLocalStorage } from 'async_hooks';
+import { AsyncLocalStorage } from 'node:async_hooks';
 
 import { Config } from '../../utils/Config';
 import Logger from '../../utils/Logger';
@@ -9,6 +9,7 @@ import { runExtensionContext } from './extensions';
 const storage = new AsyncLocalStorage<Context>();
 const hydratedStores = new WeakSet<Context>();
 const storeOwners = new WeakMap<Context, Config>();
+const implicitTenantStores = new WeakSet<Context>();
 
 export const defaultContext: Context = Object.freeze({
   headers: new Headers(),
@@ -45,6 +46,12 @@ export const ctx: CTX = {
     const owner = storeOwners.get(inputCtx as Context);
     if (owner) {
       storeOwners.set(merged, owner);
+    }
+    if (
+      !('tenantId' in inputCtx) ||
+      implicitTenantStores.has(inputCtx as Context)
+    ) {
+      implicitTenantStores.add(merged);
     }
     return storage.run(merged, fn);
   },
@@ -91,7 +98,10 @@ export const ctx: CTX = {
       }
     }
 
-    if ('tenantId' in partial) store.tenantId = partial.tenantId;
+    if ('tenantId' in partial) {
+      store.tenantId = partial.tenantId;
+      implicitTenantStores.delete(store);
+    }
     if ('userId' in partial) store.userId = partial.userId;
   },
 
@@ -132,6 +142,29 @@ export function shouldUseOwnScopedContext(
   return true;
 }
 
+export function resolveEffectiveContext(
+  config: Config,
+  activeStore?: Context
+): PartialContext {
+  if (shouldUseOwnScopedContext(config, activeStore)) {
+    return config.context;
+  }
+  if (activeStore) {
+    if (
+      implicitTenantStores.has(activeStore) &&
+      activeStore.tenantId === undefined &&
+      config.context.tenantId !== undefined
+    ) {
+      return {
+        ...activeStore,
+        tenantId: config.context.tenantId,
+      };
+    }
+    return activeStore;
+  }
+  return config.context;
+}
+
 export async function resolveNileContext(
   config: Config,
   options: WithNileContextOptions = {}
@@ -149,7 +182,7 @@ export async function resolveNileContext(
   } else if (useOwnScoped) {
     base = cloneContext(config.context);
   } else if (active) {
-    base = cloneContext(active);
+    base = cloneContext(resolveEffectiveContext(config, active));
   } else {
     base = cloneContext(config.context);
   }
@@ -241,7 +274,7 @@ export async function withNileContext<T>(
 
   const resolved = await resolveNileContext(config, options);
   hydratedStores.add(resolved);
-  if (config.isScoped) {
+  if (config.isScoped && !options.overrides && !options.resetBase) {
     storeOwners.set(resolved, config);
   }
 

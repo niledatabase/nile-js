@@ -20,6 +20,7 @@ export class PoolWithLogger extends pg.Pool {
   private info: (...args: any[]) => void;
   private error: (...args: any[]) => void;
   private debug: (...args: any[]) => void;
+  private initializedClients = new WeakSet<pg.PoolClient>();
 
   constructor(
     config: NilePoolConfig,
@@ -45,34 +46,36 @@ export class PoolWithLogger extends pg.Pool {
   private async applySessionContext(
     client: pg.PoolClient
   ): Promise<pg.PoolClient> {
-    if (!this.tenantId) {
+    if (!this.tenantId || this.initializedClients.has(client)) {
       return client;
     }
 
     const tenantId = assertValidUUID(this.tenantId, 'tenantId');
     const userId = assertValidUUID(this.userId, 'userId');
 
-    // Attach a temporary error listener while set_config runs because pg-pool
+    // Attach a temporary error listener while SET runs because pg-pool
     // removes its idleListener before super.connect() resolves, and pg.Client
     // still emits 'error' on socket drops during active queries.
     const onError = () => undefined;
     client.on?.('error', onError);
     try {
+      // Nile Postgres intercepts top-level utility `SET nile.tenant_id` commands
+      // (and rejects extended-protocol `SELECT set_config(...)` with "tenant spcoid Oid invalid").
+      // Both IDs are strictly validated as canonical hex/hyphen UUIDs above.
       if (userId) {
         await client.query(
-          "SELECT set_config('nile.tenant_id', $1, false), set_config('nile.user_id', $2, false)",
-          [tenantId, userId]
+          `SET nile.tenant_id = '${tenantId}'; SET nile.user_id = '${userId}'`
         );
         this.debug(
           `connection context set: tenantId=${tenantId} userId=${userId}`
         );
       } else {
         await client.query(
-          "SELECT set_config('nile.tenant_id', $1, false), set_config('nile.user_id', NULL, false)",
-          [tenantId]
+          `SET nile.tenant_id = '${tenantId}'; RESET nile.user_id`
         );
         this.debug(`connection context set: tenantId=${tenantId}`);
       }
+      this.initializedClients.add(client);
     } finally {
       client.removeListener?.('error', onError);
     }
