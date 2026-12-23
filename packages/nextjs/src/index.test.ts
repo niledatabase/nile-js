@@ -40,17 +40,33 @@ describe('@niledatabase/nextjs extension', () => {
     expect(context.tenantId).toBe('default-tenant');
   });
 
-  it('rethrows Next.js DYNAMIC_SERVER_USAGE signals so routes opt into dynamic rendering', async () => {
+  it('rethrows Next.js DYNAMIC_SERVER_USAGE, StaticGenBailoutError, and cache errors', async () => {
     const dynamicErr = Object.assign(
       new Error('Dynamic server usage: headers'),
       { digest: 'DYNAMIC_SERVER_USAGE' }
     );
-    mockHeaders.mockRejectedValue(dynamicErr);
+    mockHeaders.mockRejectedValueOnce(dynamicErr);
     const server = createServer();
 
     await expect(
       server.withContext(async (n) => n.getContext())
     ).rejects.toMatchObject({ digest: 'DYNAMIC_SERVER_USAGE' });
+
+    const staticBailoutErr = Object.assign(
+      new Error('Static generation bailout'),
+      { code: 'NEXT_STATIC_GEN_BAILOUT' }
+    );
+    mockHeaders.mockRejectedValueOnce(staticBailoutErr);
+    await expect(
+      server.withContext(async (n) => n.getContext())
+    ).rejects.toMatchObject({ code: 'NEXT_STATIC_GEN_BAILOUT' });
+
+    mockHeaders.mockRejectedValueOnce(
+      new Error('headers() cannot be called inside "use cache"')
+    );
+    await expect(
+      server.withContext(async (n) => n.getContext())
+    ).rejects.toThrow(/use cache/);
   });
 
   it('hydrates headers and tenantId from Next.js request cookies', async () => {
@@ -75,27 +91,55 @@ describe('@niledatabase/nextjs extension', () => {
     expect(context.headers.get('x-forwarded-host')).toBe('app.example.com');
   });
 
-  it('clears stale tenantId across requests when tenant cookie is absent', async () => {
-    const server = createServer({ tenantId: 'default-tenant' });
+  it('does not leak tenantId across requests while preserving configured default tenantId when cookie is absent', async () => {
+    const serverWithDefault = createServer({ tenantId: 'default-tenant' });
+    const serverNoDefault = createServer();
 
     // Request 1 has tenant cookie
     mockHeaders.mockResolvedValue(
-      new Headers({ cookie: `${TENANT_COOKIE}=tenant-a` })
+      new Headers({
+        cookie: `${TENANT_COOKIE}=tenant-a`,
+        'nile-origin': 'https://evil.example',
+      })
     );
     mockCookies.mockResolvedValue({
       get: (name: string) =>
         name === TENANT_COOKIE ? { value: 'tenant-a' } : undefined,
     });
-    const ctx1 = await server.withContext(async (n) => n.getContext());
+    const ctx1 = await serverWithDefault.withContext(async (n) =>
+      n.getContext()
+    );
     expect(ctx1.tenantId).toBe('tenant-a');
+    // Spoofed incoming nile-origin must be stripped, keeping server-configured origin
+    expect(ctx1.headers.get('nile-origin')).toBe('https://app.example.com');
 
-    // Request 2 has no tenant cookie -> must clear tenantId instead of keeping stale value
+    // Request 2 has no tenant cookie -> must NOT leak tenant-a; preserves default-tenant when configured, undefined otherwise
     mockHeaders.mockResolvedValue(new Headers({ cookie: 'other=1' }));
     mockCookies.mockResolvedValue({
       get: () => undefined,
     });
-    const ctx2 = await server.withContext(async (n) => n.getContext());
-    expect(ctx2.tenantId).toBeUndefined();
+    const ctx2WithDefault = await serverWithDefault.withContext(async (n) =>
+      n.getContext()
+    );
+    expect(ctx2WithDefault.tenantId).toBe('default-tenant');
+
+    const ctx2NoDefault = await serverNoDefault.withContext(async (n) =>
+      n.getContext()
+    );
+    expect(ctx2NoDefault.tenantId).toBeNull();
+  });
+
+  it('reads __Secure-nile.tenant-id cookie fallback', async () => {
+    mockHeaders.mockResolvedValue(new Headers());
+    mockCookies.mockResolvedValue({
+      get: (name: string) =>
+        name === `__Secure-${TENANT_COOKIE}`
+          ? { value: 'secure-cookie-tenant' }
+          : undefined,
+    });
+    const server = createServer();
+    const context = await server.withContext(async (n) => n.getContext());
+    expect(context.tenantId).toBe('secure-cookie-tenant');
   });
 
   it('lets explicit withContext({ tenantId }) override the Next.js cookie tenant', async () => {

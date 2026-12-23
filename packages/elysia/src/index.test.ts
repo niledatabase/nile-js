@@ -233,5 +233,33 @@ describe('Elysia Nile integration', () => {
 
     const res = await app.handle(req);
     expect(await res.text()).toBe('has-nile');
+    expect('nile' in app.decorator).toBe(true);
+  });
+
+  it('preserves app.decorator.nile in onTransform hooks and does not wipe default tenantId when no :tenantId param exists', async () => {
+    const { mockNile } = createMockNile();
+    let seenInTransform = false;
+    const app = new Elysia()
+      .use(nilePlugin(mockNile as FixAny))
+      .onTransform((ctx) => {
+        if (ctx.nile) {
+          seenInTransform = true;
+        }
+      })
+      .get('/no-param', ({ nile }) => ({
+        hasTenantKey: 'tenantId' in nile.getContext(),
+        nileOrigin: nile.getContext().headers.get('nile-origin'),
+      }));
+
+    const res = await app.handle(
+      new Request('http://localhost/no-param', {
+        headers: { 'nile-origin': 'https://evil.example' },
+      })
+    );
+    expect(seenInTransform).toBe(true);
+    expect(await res.json()).toEqual({
+      hasTenantKey: false,
+      nileOrigin: null,
+    });
   });
 });

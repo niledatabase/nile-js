@@ -1,5 +1,5 @@
 import { Elysia, Context } from 'elysia';
-import type { Server } from '@niledatabase/server';
+import { HEADER_ORIGIN, type Server } from '@niledatabase/server';
 
 const cleaner = (val: string) => val.replaceAll(/\{([^}]+)\}/g, ':$1');
 
@@ -14,6 +14,12 @@ function getPluginSeed(nile: object): string {
     instanceSeeds.set(nile, seed);
   }
   return seed;
+}
+
+function sanitizeIncomingHeaders(headers: Headers): Headers {
+  const sanitized = new Headers(headers);
+  sanitized.delete(HEADER_ORIGIN);
+  return sanitized;
 }
 
 function reconstructRequestIfConsumed(
@@ -46,7 +52,13 @@ function reconstructRequestIfConsumed(
         for (const [k, v] of Object.entries(
           parsedBody as Record<string, unknown>
         )) {
-          if (v !== undefined && v !== null) {
+          if (Array.isArray(v)) {
+            for (const item of v) {
+              if (item !== undefined && item !== null) {
+                params.append(k, String(item));
+              }
+            }
+          } else if (v !== undefined && v !== null) {
             params.append(k, String(v));
           }
         }
@@ -64,7 +76,21 @@ function reconstructRequestIfConsumed(
   });
 }
 
-export const nilePlugin = <S extends Server>(nile: S) => {
+// Keep the exported return type to Elysia's stable 2-parameter generic form so
+// consumers on Elysia 1.0–1.4+ do not hit version-specific internal type errors.
+export type NileElysiaPlugin<S extends Server> = Elysia<
+  '',
+  {
+    decorator: { nile: S };
+    // eslint-disable-next-line @typescript-eslint/no-empty-object-type
+    store: {};
+    // eslint-disable-next-line @typescript-eslint/no-empty-object-type
+    derive: {};
+    resolve: { readonly nile: S };
+  }
+>;
+
+export const nilePlugin = <S extends Server>(nile: S): NileElysiaPlugin<S> => {
   if (!nile) {
     throw new Error('Nile instance is required. usage: nile(myNile)');
   }
@@ -78,14 +104,17 @@ export const nilePlugin = <S extends Server>(nile: S) => {
   const app = new Elysia({
     name: 'nile',
     seed: getPluginSeed(nile),
-  }).resolve({ as: 'global' }, async ({ request, params }) => {
-    const pathParams = params as Record<string, string> | undefined;
-    const scoped = await nile.withContext({
-      headers: new Headers(request.headers),
-      tenantId: pathParams?.tenantId,
+  })
+    .decorate('nile', nile)
+    .resolve({ as: 'global' }, async ({ request, params }) => {
+      const pathParams = params as Record<string, string> | undefined;
+      const context = {
+        headers: sanitizeIncomingHeaders(request.headers),
+        ...(pathParams?.tenantId ? { tenantId: pathParams.tenantId } : {}),
+      };
+      const scoped = await nile.withContext(context);
+      return { nile: (scoped ?? nile) as S };
     });
-    return { nile: (scoped ?? nile) as S };
-  });
 
   const paths = {
     GET: nile.paths.get.map(cleaner),
@@ -98,7 +127,7 @@ export const nilePlugin = <S extends Server>(nile: S) => {
     (method: 'GET' | 'POST' | 'PUT' | 'DELETE') => async (ctx: Context) => {
       const { request, params: pathParams, body } = ctx;
       const tenantId = pathParams?.tenantId;
-      const headers = new Headers(request.headers);
+      const headers = sanitizeIncomingHeaders(request.headers);
       const forwardRequest = reconstructRequestIfConsumed(
         request,
         method,
@@ -107,7 +136,7 @@ export const nilePlugin = <S extends Server>(nile: S) => {
 
       const context = {
         headers,
-        tenantId,
+        ...(tenantId ? { tenantId } : {}),
       };
 
       const response = await nile.withContext(context, async (nileCtx) => {
@@ -128,5 +157,5 @@ export const nilePlugin = <S extends Server>(nile: S) => {
     app.delete(path, createHandler('DELETE'), { parse: 'none' })
   );
 
-  return app;
+  return app as unknown as NileElysiaPlugin<S>;
 };

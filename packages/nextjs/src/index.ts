@@ -1,4 +1,5 @@
 import {
+  HEADER_ORIGIN,
   parseCallback,
   parseResetToken,
   parseToken,
@@ -12,9 +13,13 @@ function isNextInternalError(err: unknown): boolean {
   }
   const record = err as {
     digest?: unknown;
+    code?: unknown;
     $$typeof?: unknown;
     cause?: unknown;
   };
+  if (record.code === 'NEXT_STATIC_GEN_BAILOUT') {
+    return true;
+  }
   if (typeof record.digest === 'string') {
     if (
       record.digest === 'DYNAMIC_SERVER_USAGE' ||
@@ -34,24 +39,52 @@ function isNextInternalError(err: unknown): boolean {
   return false;
 }
 
+function isOutsideNextRequestScopeError(err: unknown): boolean {
+  if (typeof err !== 'object' || err === null) {
+    return false;
+  }
+  const record = err as { code?: unknown; message?: unknown };
+  if (
+    record.code === 'MODULE_NOT_FOUND' ||
+    record.code === 'ERR_MODULE_NOT_FOUND'
+  ) {
+    return true;
+  }
+  if (typeof record.message === 'string') {
+    return /outside a request scope|requestAsyncStorage|Cannot find module ['"]next\/headers['"]/i.test(
+      record.message
+    );
+  }
+  return false;
+}
+
 async function nextJsHeaders({ set }: CTX) {
   try {
     const { cookies, headers } = await import('next/headers');
     const headersHelper = await headers();
     const cooks = await cookies();
-    const tenantCookie = cooks.get(TENANT_COOKIE);
-    set({
-      headers: new Headers(headersHelper),
-      tenantId: tenantCookie?.value || undefined,
-    });
+    const incomingHeaders = new Headers(headersHelper);
+    // Strip untrusted client-supplied nile-origin header before storing into ALS
+    incomingHeaders.delete(HEADER_ORIGIN);
+    const tenantCookie =
+      cooks.get(TENANT_COOKIE) ?? cooks.get(`__Secure-${TENANT_COOKIE}`);
+    if (tenantCookie?.value) {
+      set({
+        headers: incomingHeaders,
+        tenantId: tenantCookie.value,
+      });
+    } else {
+      set({
+        headers: incomingHeaders,
+      });
+    }
   } catch (err) {
-    // Re-throw Next.js dynamic rendering / prerender bailout signals so App Router
-    // routes using Nile automatically opt into dynamic rendering instead of failing
-    // static prerendering at build time.
-    if (isNextInternalError(err)) {
+    // Re-throw Next.js dynamic rendering, static bailout, cache, after(), and
+    // generateStaticParams errors; only no-op outside a Next.js request scope
+    // (e.g. standalone scripts, cron jobs, or unit tests without next/headers).
+    if (isNextInternalError(err) || !isOutsideNextRequestScopeError(err)) {
       throw err;
     }
-    // Gracefully no-op outside a Next.js request scope (e.g., scripts, cron jobs, or tests).
   }
 }
 
@@ -93,5 +126,5 @@ export type Handlers<T = Response> = {
   POST: (req: Request) => Promise<T>;
   DELETE: (req: Request) => Promise<T>;
   PUT: (req: Request) => Promise<T>;
-  withContext: CTXHandlerType;
+  withContext?: CTXHandlerType;
 };

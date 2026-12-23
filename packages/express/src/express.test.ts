@@ -496,5 +496,56 @@ describe('express extension', () => {
         Buffer.from(JSON.stringify({ ok: true }))
       );
     });
+
+    it('does not serialize Express 4 dummy req.body = {} on bodiless DELETE or POST requests', async () => {
+      let receivedBody: string | null = 'unset';
+      (instance.handlers.DELETE as jest.Mock).mockImplementation(
+        async (proxyReq: Request) => {
+          receivedBody = proxyReq.body ? await proxyReq.text() : null;
+          return new Response(null, { status: 204 });
+        }
+      );
+
+      const ext = expressExtension(mockApp)();
+      ext.onConfigure?.(instance);
+
+      const emptyStream = Object.assign(Readable.from([]), {
+        method: 'DELETE',
+        protocol: 'http',
+        get: () => 'localhost',
+        originalUrl: '/api/tenants/123',
+        headers: {},
+        body: {},
+        _body: false,
+      }) as unknown as ExpressRequest;
+      const res = {
+        headersSent: false,
+        status: jest.fn().mockReturnThis(),
+        set: jest.fn().mockReturnThis(),
+        end: jest.fn(),
+        send: jest.fn(),
+      } as unknown as ExpressResponse;
+
+      await ext.onHandleRequest?.([emptyStream, res, jest.fn()]);
+      expect(receivedBody).toBeNull();
+    });
+
+    it('forwards pre-handler URL and stream errors to next(err) for Express 4 safety', async () => {
+      const ext = expressExtension(mockApp)();
+      ext.onConfigure?.(instance);
+
+      const badReq = {
+        method: 'GET',
+        protocol: 'http',
+        get: () => undefined,
+        originalUrl: '',
+        headers: {},
+      } as unknown as ExpressRequest;
+      const res = { headersSent: false } as unknown as ExpressResponse;
+      const next = jest.fn();
+
+      await ext.onHandleRequest?.([badReq, res, next]);
+      expect(next).toHaveBeenCalledWith(expect.any(Error));
+    });
   });
 });

@@ -22,7 +22,7 @@
   ],
   "sideEffects": false,
   "engines": {
-    "node": ">=20.0.0"
+    "node": ">=18.14.1"
   },
   "scripts": {
     "build": "tsup src/index.ts",
