@@ -76,6 +76,22 @@ describe('handlersWithContext (#1059)', () => {
       new Request('https://app.prod.example.com/api/auth/callback/google')
     );
     expect(absUpdated.origin).toBe('https://portal.example.com');
+
+    // When config.origin is unset, resolveOrigin must fall back to req.url instead of localhost:3000
+    const noOriginConfig = new Config({
+      user: 'prog-user',
+      password: 'prog-password',
+      databaseName: 'prog-db',
+      apiUrl: 'https://us-west-2.api.thenile.dev/v2/databases/prog-db',
+    });
+    const prodReq = new Request('https://prod.vercel.app/api/signup', {
+      headers: {
+        cookie: '__Secure-nile.tenant-id=11111111-1111-4111-8111-111111111111',
+      },
+    });
+    const prodUpdated = updateConfig(okRes, noOriginConfig, prodReq);
+    expect(prodUpdated.origin).toBe('https://prod.vercel.app');
+    expect(prodUpdated.tenantId).toBe('11111111-1111-4111-8111-111111111111');
   });
 
   it('merges incoming request cookies with multiple response Set-Cookie headers using getSetCookie()', () => {

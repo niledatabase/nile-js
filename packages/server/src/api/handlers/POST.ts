@@ -37,18 +37,11 @@ export default function POSTER(configRoutes: Routes, config: Config) {
     // special case for logging client errors (debug-only, size-capped, sanitized)
     if (matchesLog(configRoutes, req)) {
       if (!config.debug) {
-        return new Response(null, { status: 404 });
+        return new Response(null, { status: 204 });
       }
       const MAX_LOG_BYTES = 4096;
-      const contentLength = Number(req.headers.get('content-length') ?? 0);
-      if (Number.isFinite(contentLength) && contentLength > MAX_LOG_BYTES) {
-        return new Response('Log payload too large', { status: 413 });
-      }
       try {
         const rawText = await readBoundedText(req, MAX_LOG_BYTES);
-        if (rawText === null) {
-          return new Response('Log payload too large', { status: 413 });
-        }
         const sanitized = sanitizeLogString(rawText);
         if (sanitized) {
           error(sanitized);
@@ -133,7 +126,7 @@ export default function POSTER(configRoutes: Routes, config: Config) {
 async function readBoundedText(
   req: Request,
   maxBytes: number
-): Promise<string | null> {
+): Promise<string> {
   if (req.bodyUsed || !req.body) {
     return '';
   }
@@ -148,11 +141,17 @@ async function readBoundedText(
         break;
       }
       if (value) {
-        totalBytes += value.byteLength;
-        if (totalBytes > maxBytes) {
+        const remaining = maxBytes - totalBytes;
+        if (value.byteLength > remaining) {
+          if (remaining > 0) {
+            text += decoder.decode(value.subarray(0, remaining), {
+              stream: false,
+            });
+          }
           await reader.cancel().catch(() => undefined);
-          return null;
+          return `${text}...[truncated]`;
         }
+        totalBytes += value.byteLength;
         text += decoder.decode(value, { stream: true });
       }
     }

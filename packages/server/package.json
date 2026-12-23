@@ -20,9 +20,8 @@
   "files": [
     "dist"
   ],
-  "sideEffects": false,
   "engines": {
-    "node": ">=20.0.0"
+    "node": ">=18.14.1"
   },
   "scripts": {
     "start": "tsup --watch",

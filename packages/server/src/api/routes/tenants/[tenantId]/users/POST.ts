@@ -57,7 +57,15 @@ export async function POST(
   if (!isUUID(tenantId)) {
     return new Response('Invalid tenantId', { status: 400 });
   }
-  const hasIncomingBody = init.body != null || init.request.body != null;
+  let hasIncomingBody = init.body != null;
+  if (!hasIncomingBody && init.request.body != null) {
+    try {
+      const incomingText = await init.request.clone().text();
+      hasIncomingBody = incomingText.trim().length > 0;
+    } catch {
+      hasIncomingBody = true;
+    }
+  }
   if (!hasIncomingBody) {
     const sessionEmail = session.email ?? session.user?.email;
     init.body = JSON.stringify({ email: sessionEmail });

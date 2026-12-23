@@ -49,8 +49,23 @@ export async function PUT(
   if (!isUUID(tenantId)) {
     return new Response('Invalid tenantId', { status: 400 });
   }
-  // this came as a get request, convert it to a put
-  if (init.request.method === 'GET' && yurl.searchParams.size > 0) {
+  // convert query params to body on GET requests or bodyless PUT requests
+  let hasIncomingBody = init.body != null;
+  if (
+    !hasIncomingBody &&
+    init.request.method !== 'GET' &&
+    init.request.body != null
+  ) {
+    try {
+      hasIncomingBody = (await init.request.clone().text()).trim().length > 0;
+    } catch {
+      hasIncomingBody = true;
+    }
+  }
+  if (
+    (init.request.method === 'GET' || !hasIncomingBody) &&
+    yurl.searchParams.size > 0
+  ) {
     init.body = new URLSearchParams(yurl.searchParams).toString();
   }
   init.method = 'PUT';

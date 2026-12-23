@@ -4,10 +4,14 @@ import { isUUID as isValidUUID } from '../../../utils/uuid';
 
 export const DEFAULT_PREFIX = '/api';
 
-const PROVIDER_SLUG_REGEX = /^[a-z0-9_-]+$/i;
+const PROVIDER_SLUG_REGEX = /^[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?$/i;
 
 export function isValidProviderSlug(value: string | null | undefined): boolean {
-  return typeof value === 'string' && PROVIDER_SLUG_REGEX.test(value);
+  return (
+    typeof value === 'string' &&
+    PROVIDER_SLUG_REGEX.test(value) &&
+    !value.includes('..')
+  );
 }
 
 export enum DefaultNileAuthRoutes {
