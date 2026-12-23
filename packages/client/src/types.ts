@@ -26,6 +26,8 @@ export interface SignInOptions extends Record<string, unknown> {
   callbackUrl?: string;
   /** [Documentation](https://next-auth.js.org/getting-started/client#using-the-redirect-false-option) */
   redirect?: boolean;
+  /** Additional external origins permitted for redirect URLs (e.g. subdomains or separate frontend origins). */
+  allowedOrigins?: string[];
 }
 
 export type SignInAuthorizationParams =
@@ -102,6 +104,8 @@ export type Config = {
   basePath?: string;
   baseUrl?: string;
   init?: RequestInit;
+  /** Additional external origins permitted for redirect URLs (e.g. subdomains or separate frontend origins). */
+  allowedOrigins?: string[];
 };
 export type PartialAuthorizer = null | {
   state?: {
@@ -129,6 +133,8 @@ export interface CtxOrReq {
 export interface SignOutParams<R extends boolean = true> {
   callbackUrl?: string;
   redirect?: R;
+  /** Additional external origins permitted for redirect URLs. */
+  allowedOrigins?: string[];
 }
 
 export interface SignOutResponse {

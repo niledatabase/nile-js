@@ -19,14 +19,21 @@ export interface SanitizeRedirectUrlOptions {
   fallback?: string;
 }
 
-const DEFAULT_BASE_ORIGIN = 'http://localhost';
+const DEFAULT_BASE_ORIGIN = 'http://localhost:3000';
 
-function resolveBaseOrigin(explicit?: string): string {
+function resolveBaseUrl(explicit?: string): {
+  baseOrigin: string;
+  baseHref: string;
+} {
   if (explicit) {
     try {
-      return new URL(explicit).origin;
+      const parsed = new URL(explicit);
+      return { baseOrigin: parsed.origin, baseHref: parsed.toString() };
     } catch {
-      return DEFAULT_BASE_ORIGIN;
+      return {
+        baseOrigin: DEFAULT_BASE_ORIGIN,
+        baseHref: `${DEFAULT_BASE_ORIGIN}/`,
+      };
     }
   }
   if (
@@ -35,12 +42,17 @@ function resolveBaseOrigin(explicit?: string): string {
     window.location.origin !== 'null'
   ) {
     try {
-      return new URL(window.location.origin).origin;
+      const origin = new URL(window.location.origin).origin;
+      const href = window.location.href || `${origin}/`;
+      return { baseOrigin: origin, baseHref: href };
     } catch {
       // fall through
     }
   }
-  return DEFAULT_BASE_ORIGIN;
+  return {
+    baseOrigin: DEFAULT_BASE_ORIGIN,
+    baseHref: `${DEFAULT_BASE_ORIGIN}/`,
+  };
 }
 
 /**
@@ -84,11 +96,13 @@ export function sanitizeRedirectUrl(
     return fallback;
   }
 
-  const baseOrigin = resolveBaseOrigin(options.baseOrigin);
+  const { baseOrigin, baseHref } = resolveBaseUrl(options.baseOrigin);
+  const hasScheme = /^[a-z][a-z0-9+.-]*:/i.test(trimmed);
+  const isRelativePath = !hasScheme && !trimmed.startsWith('//');
 
   let parsed: URL;
   try {
-    parsed = new URL(trimmed, baseOrigin);
+    parsed = new URL(trimmed, isRelativePath ? baseHref : baseOrigin);
   } catch {
     return fallback;
   }
@@ -96,8 +110,6 @@ export function sanitizeRedirectUrl(
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
     return fallback;
   }
-
-  const isRelativePath = trimmed.startsWith('/') && !trimmed.startsWith('//');
 
   if (allowExternalOrigin) {
     return isRelativePath

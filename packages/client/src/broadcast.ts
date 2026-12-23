@@ -27,6 +27,8 @@ function createClientId(): string {
  *
  * https://caniuse.com/?search=broadcastchannel
  */
+const LEGACY_CHANNEL_NAME = 'nextauth.message';
+
 export function BroadcastChannel(name = 'nileauth.message') {
   const clientId = createClientId();
   let nonce = 0;
@@ -38,7 +40,9 @@ export function BroadcastChannel(name = 'nileauth.message') {
         return () => undefined;
       }
       const handler = (event: StorageEvent) => {
-        if (event.key !== name) return;
+        const matchesDefaultLegacy =
+          name === 'nileauth.message' && event.key === LEGACY_CHANNEL_NAME;
+        if (event.key !== name && !matchesDefaultLegacy) return;
         let message: BroadcastMessage;
         try {
           message = JSON.parse(event.newValue ?? '{}');

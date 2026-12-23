@@ -94,4 +94,17 @@ describe('sanitizeRedirectUrl', () => {
       sanitizeRedirectUrl(undefined, { baseOrigin, fallback: '/login' })
     ).toBe('/login');
   });
+
+  it('preserves relative paths without leading slash as relative URLs and aligns SSR localhost:3000 default', () => {
+    expect(
+      sanitizeRedirectUrl('dashboard?tab=1', {
+        baseOrigin: 'https://app.example.com/en/login',
+      })
+    ).toBe('/en/dashboard?tab=1');
+    expect(
+      sanitizeRedirectUrl('./next#done', {
+        baseOrigin: 'https://app.example.com/en/login',
+      })
+    ).toBe('/en/next#done');
+  });
 });
