@@ -25,6 +25,11 @@ export type EnrollMfaProps = {
   promptPath?: string;
   onRedirect?: (url: string) => void;
   onChallengeRedirect?: (params: ChallengeRedirect) => void;
+  /**
+   * When true, include `token` in the redirect URL query string in addition to
+   * sessionStorage (useful for backwards compatibility with legacy `/mfa/prompt` pages).
+   */
+  passTokenInUrl?: boolean;
 };
 
 export type ChallengeRedirect = {
@@ -51,6 +56,11 @@ export type UseMfaEnrollmentOptions = {
   promptPath?: string;
   onRedirect?: (url: string) => void;
   onChallengeRedirect?: (params: ChallengeRedirect) => void;
+  /**
+   * When true, include `token` in the redirect URL query string in addition to
+   * sessionStorage (useful for backwards compatibility with legacy `/mfa/prompt` pages).
+   */
+  passTokenInUrl?: boolean;
 };
 
 export type UseMfaEnrollmentResult<TSetup extends MfaSetup> = {

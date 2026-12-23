@@ -10,6 +10,7 @@ import {
 } from 'h3';
 import {
   ctx as serverCtx,
+  HEADER_ORIGIN,
   type CTX,
   type Extension,
   type Server,
@@ -37,8 +38,7 @@ export function withNitroContext<T>(event: H3Event, fn: () => T): T {
   return serverCtx.run(
     {
       headers: buildRequestHeaders(event),
-      tenantId: params?.tenantId,
-      userId: undefined,
+      ...(params?.tenantId ? { tenantId: params.tenantId } : {}),
     },
     () => nitroEventStore.run(event, fn)
   );
@@ -55,7 +55,11 @@ function buildRequestHeaders(event: H3Event): Headers {
       continue;
     }
     const lower = key.toLowerCase();
-    if (lower === 'content-length' || lower === 'transfer-encoding') {
+    if (
+      lower === 'content-length' ||
+      lower === 'transfer-encoding' ||
+      lower === HEADER_ORIGIN
+    ) {
       continue;
     }
     headers.set(lower, Array.isArray(value) ? value.join(', ') : String(value));
@@ -103,14 +107,18 @@ export const nitro: Extension = () => ({
     const params = event.context?.params as Record<string, string> | undefined;
     ctx.set({
       headers,
-      tenantId: params?.tenantId,
+      ...(params?.tenantId ? { tenantId: params.tenantId } : {}),
     });
   },
   replace: {
     handlers: (baseHandlers) => {
       return async (event: H3Event<EventHandlerRequest>) => {
         try {
-          const method = (event.method || 'GET').toUpperCase();
+          const method = (
+            event.method ||
+            event.node?.req?.method ||
+            'GET'
+          ).toUpperCase();
           if (!ALLOWED_METHODS.has(method as AllowedMethod)) {
             return sendWebResponse(
               event,

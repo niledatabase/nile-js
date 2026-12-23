@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import * as React from 'react';
 import { Slot } from '@radix-ui/react-slot';
 import { LogOut } from 'lucide-react';
 import { signOut } from '@niledatabase/client';
@@ -36,7 +36,7 @@ const SignOutButton = ({
   onClick,
   children,
   ...props
-}: Props) => {
+}: Props): React.ReactElement => {
   void _loading;
   const Comp = asChild ? Slot : 'button';
   return (

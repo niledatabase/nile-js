@@ -1,12 +1,14 @@
 'use client';
 
-import React from 'react';
+import * as React from 'react';
 
 import { ButtonProps } from '../../components/ui/button';
 import { SSOButton } from '../SSOButton';
 import { SSOButtonProps } from '../types';
 
-const SlackSignInButton = (props: ButtonProps & SSOButtonProps) => (
+const SlackSignInButton = (
+  props: ButtonProps & SSOButtonProps
+): React.ReactElement => (
   <SSOButton
     provider="slack"
     dataSlot="slack-button"

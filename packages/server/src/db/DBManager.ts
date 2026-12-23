@@ -4,7 +4,7 @@ import { Config } from '../utils/Config';
 import Logger from '../utils/Logger';
 import {
   getActiveContext,
-  shouldUseOwnScopedContext,
+  resolveEffectiveContext,
 } from '../api/utils/request-context';
 import { assertValidUUID } from '../utils/uuid';
 
@@ -59,12 +59,7 @@ export default class DBManager {
     if (noContext) {
       rawContext = {};
     } else {
-      const activeContext = getActiveContext();
-      if (shouldUseOwnScopedContext(config, activeContext)) {
-        rawContext = config.context;
-      } else {
-        rawContext = activeContext ?? config.context;
-      }
+      rawContext = resolveEffectiveContext(config, getActiveContext());
     }
     const tenantId = assertValidUUID(rawContext.tenantId, 'tenantId');
     const userId = assertValidUUID(rawContext.userId, 'userId');
@@ -89,9 +84,16 @@ export default class DBManager {
       this.connections.delete(id);
     }
 
-    // Evict least-recently-used pools if at capacity
+    // Evict least-recently-used tenant/user pools if at capacity.
+    // Never LRU-evict the 'base' pool (used by `nile.db` / ORMs like Drizzle).
     while (this.connections.size >= this.maxPools) {
-      const oldestId = this.connections.keys().next().value;
+      let oldestId: string | undefined;
+      for (const key of this.connections.keys()) {
+        if (key !== 'base') {
+          oldestId = key;
+          break;
+        }
+      }
       if (!oldestId) {
         break;
       }

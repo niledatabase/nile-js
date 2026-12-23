@@ -1,6 +1,6 @@
 {
   "name": "@niledatabase/nextjs",
-  "version": "5.3.3",
+  "version": "5.3.4-alpha.0",
   "license": "MIT",
   "main": "./dist/index.js",
   "module": "./dist/index.mjs",
@@ -22,7 +22,7 @@
   ],
   "sideEffects": false,
   "engines": {
-    "node": ">=20.0.0"
+    "node": ">=18.14.1"
   },
   "scripts": {
     "build": "tsup src/index.ts",

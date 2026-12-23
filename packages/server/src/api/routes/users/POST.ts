@@ -74,10 +74,15 @@ export async function POST(
   const yurl = new URL(init.request.url);
   const tenantId = yurl.searchParams.get('tenantId');
   const newTenantName = yurl.searchParams.get('newTenantName');
-  const tenant = tenantId ?? getTenantFromHttp(init.request.headers);
-  if (tenant && !isUUID(tenant)) {
+  const cookieTenant = getTenantFromHttp(init.request.headers);
+  if (tenantId && !isUUID(tenantId)) {
     return new Response('Invalid tenantId', { status: 400 });
   }
+  const tenant =
+    tenantId ??
+    (!newTenantName && cookieTenant && isUUID(cookieTenant)
+      ? cookieTenant
+      : null);
 
   const url = apiRoutes(config.apiUrl).USERS({
     tenantId: tenant,

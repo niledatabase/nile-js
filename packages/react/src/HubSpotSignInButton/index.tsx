@@ -1,12 +1,14 @@
 'use client';
 
-import React from 'react';
+import * as React from 'react';
 
 import { ButtonProps } from '../../components/ui/button';
 import { SSOButton } from '../SSOButton';
 import { SSOButtonProps } from '../types';
 
-const HubSpotSignInButton = (props: ButtonProps & SSOButtonProps) => (
+const HubSpotSignInButton = (
+  props: ButtonProps & SSOButtonProps
+): React.ReactElement => (
   <SSOButton
     provider="hubspot"
     dataSlot="hubspot-button"

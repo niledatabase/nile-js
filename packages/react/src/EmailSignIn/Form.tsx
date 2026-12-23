@@ -1,5 +1,5 @@
 'use client';
-import React from 'react';
+import * as React from 'react';
 import { useForm } from 'react-hook-form';
 import { Mail } from 'lucide-react';
 
@@ -10,7 +10,7 @@ import { QueryClientBoundary } from '../../lib/queryClient';
 import { EmailSignInInfo, Props } from './types';
 import { useEmailSignInMutation } from './hooks';
 
-export default function EmailSigningIn(props: Props) {
+export default function EmailSigningIn(props: Props): React.ReactElement {
   const { client } = props ?? {};
   return (
     <QueryClientBoundary client={client}>

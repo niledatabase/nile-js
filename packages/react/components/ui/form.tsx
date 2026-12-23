@@ -169,7 +169,7 @@ const FormMessage = React.forwardRef<
 });
 FormMessage.displayName = 'FormMessage';
 
-const Email = ({ hide }: { hide?: boolean }) => {
+const Email = ({ hide }: { hide?: boolean }): React.ReactElement => {
   const form = useFormContext();
 
   return (
@@ -206,7 +206,7 @@ const Password = ({
   autoComplete = 'current-password',
 }: {
   autoComplete?: string;
-} = {}) => {
+} = {}): React.ReactElement => {
   const form = useFormContext();
   return (
     <FormField

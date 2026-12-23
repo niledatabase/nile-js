@@ -404,4 +404,56 @@ describe('request', () => {
     const [, secondInit] = fetchMock.mock.calls[1];
     expect(secondInit.body).toBeUndefined();
   });
+
+  it('honors server-side HEADER_ORIGIN in ctx, appends custom routePrefix, prefers x-forwarded-host, and preserves HTTPS', async () => {
+    global.fetch = jest.fn((_url, p) => {
+      return Promise.resolve({
+        ...p,
+        status: 200,
+      }) as unknown as Promise<Response>;
+    });
+
+    // Server-set HEADER_ORIGIN in ALS context (e.g. Vercel preview override)
+    await ctx.run(
+      {
+        headers: new Headers({
+          'nile-origin': 'https://pr-42.myapp.vercel.app',
+        }),
+      },
+      async () => {
+        const res = await _request(
+          'https://api.example.com/me',
+          { request: new Request('http://localhost:3000/api/me') },
+          new Config()
+        );
+        expect(res.headers.get('nile-origin')).toBe(
+          'https://pr-42.myapp.vercel.app'
+        );
+      }
+    );
+
+    // Custom routePrefix + x-forwarded-host + direct HTTPS requestUrl without x-forwarded-proto
+    await ctx.run(
+      {
+        headers: new Headers({
+          host: 'internal:3000',
+          'x-forwarded-host': 'public.example.com',
+        }),
+      },
+      async () => {
+        const res = await _request(
+          'https://api.example.com/auth/callback/google',
+          {
+            request: new Request(
+              'https://internal:3000/auth-api/auth/callback/google'
+            ),
+          },
+          new Config({ routePrefix: '/auth-api' })
+        );
+        expect(res.headers.get('nile-origin')).toBe(
+          'https://public.example.com/auth-api'
+        );
+      }
+    );
+  });
 });

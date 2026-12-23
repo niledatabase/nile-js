@@ -38,7 +38,13 @@ export function useSignInMutation(params?: Props) {
         if (redirect === false && !res) {
           throw new Error('Sign in failed');
         }
-        if (res && (!res.ok || res.error)) {
+        const isMfaChallenge =
+          res?.status === 401 &&
+          !res.error &&
+          res.data != null &&
+          typeof res.data === 'object' &&
+          'scope' in res.data;
+        if (res && !isMfaChallenge && (!res.ok || res.error)) {
           throw new Error(res.error ?? 'Sign in failed');
         }
         return res;

@@ -44,7 +44,7 @@ export function useSignUpMutation<T extends SignUpInfo>(
     queryClient
   );
 
-  usePrefetch(params);
+  usePrefetch({ ...params, client: queryClient });
 
   return mutation;
 }

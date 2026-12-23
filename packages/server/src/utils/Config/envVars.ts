@@ -67,7 +67,7 @@ export const getUsername = (cfg: EnvConfig) => {
     try {
       const url = new URL(pg);
       if (url.username) {
-        return decodeURIComponent(url.username);
+        return safeDecodeURIComponent(url.username);
       }
     } catch {
       //ok to fail
@@ -98,7 +98,7 @@ export const getPassword = (cfg: EnvConfig) => {
     try {
       const url = new URL(pg);
       if (url.password) {
-        return decodeURIComponent(url.password);
+        return safeDecodeURIComponent(url.password);
       }
     } catch {
       // ok to fail
@@ -126,7 +126,7 @@ export const getDatabaseName = (cfg: EnvConfig) => {
   if (pg) {
     try {
       const pgUrl = new URL(pg);
-      const dbName = decodeURIComponent(pgUrl.pathname.replace(/^\/+/, ''));
+      const dbName = safeDecodeURIComponent(pgUrl.pathname.replace(/^\/+/, ''));
       if (dbName) {
         return dbName;
       }
@@ -220,6 +220,14 @@ const logProtector = (logger: LogReturn) => {
     process.env.NODE_ENV === 'test'
     ? logger
     : null;
+};
+
+const safeDecodeURIComponent = (val: string) => {
+  try {
+    return decodeURIComponent(val);
+  } catch {
+    return val;
+  }
 };
 
 const stringCheck = (str: string | null | undefined) => {

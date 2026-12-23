@@ -1,6 +1,6 @@
 'use client';
 import { Slot } from '@radix-ui/react-slot';
-import React from 'react';
+import * as React from 'react';
 import { Mail } from 'lucide-react';
 import { signIn } from '@niledatabase/client';
 
@@ -54,7 +54,7 @@ const EmailSignInButton = ({
   onClick,
   children,
   ...props
-}: AllProps) => {
+}: AllProps): React.ReactElement => {
   void _loading;
   const Comp = asChild ? Slot : 'button';
   return (

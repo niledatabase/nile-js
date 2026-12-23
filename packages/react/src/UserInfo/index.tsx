@@ -1,6 +1,7 @@
 'use client';
 import { BadgeCheck, CalendarCheck, CircleUserRound, Mail } from 'lucide-react';
-import React, { useMemo } from 'react';
+import * as React from 'react';
+import { useMemo } from 'react';
 
 import { cn } from '../../lib/utils';
 import { QueryClientBoundary } from '../../lib/queryClient';
@@ -14,7 +15,7 @@ type Props = HookProps & {
   className?: string;
 };
 
-export default function UserInfo(props: Props) {
+export default function UserInfo(props: Props): React.ReactElement {
   return (
     <QueryClientBoundary client={props.client}>
       <UserInfoC {...props} />

@@ -67,6 +67,9 @@ class NileDatabase {
       this.logger.debug(`pool connected ${this.id}`);
       this.startTimeout();
     });
+    this.pool.on('acquire', () => {
+      this.startTimeout();
+    });
     // pg-pool already discards errored individual clients; log without tearing down the pool
     this.pool.on('error', (err) => {
       this.logger.info(`pool ${this.id} idle client error`, {

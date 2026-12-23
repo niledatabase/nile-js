@@ -49,4 +49,43 @@ describe('TenantSelector and hooks (#1063)', () => {
     setCookie('nile.tenant-id', 'tenant=abc==123');
     expect(getCookie('nile.tenant-id')).toBe('tenant=abc==123');
   });
+
+  it('does not clobber a newly passed activeTenant while tenants are refetching', async () => {
+    let resolveFetch!: (value: Response) => void;
+    global.fetch = jest.fn(
+      () =>
+        new Promise<Response>((resolve) => {
+          resolveFetch = resolve;
+        })
+    ) as unknown as typeof fetch;
+
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    // Seed stale cache with only Tenant 1
+    client.setQueryData(['tenants', ''], [{ id: 't1', name: 'Tenant 1' }]);
+
+    const onTenantChange = jest.fn();
+    render(
+      <TenantSelector
+        client={client}
+        activeTenant="t2"
+        onTenantChange={onTenantChange}
+      />
+    );
+
+    // While refetch is still pending, stale cache must NOT reset activeTenant back to t1
+    expect(onTenantChange).not.toHaveBeenCalledWith('t1');
+
+    resolveFetch({
+      ok: true,
+      json: async () => [
+        { id: 't1', name: 'Tenant 1' },
+        { id: 't2', name: 'Tenant 2' },
+      ],
+    } as unknown as Response);
+
+    expect(await screen.findByText('Tenant 2')).toBeTruthy();
+    expect(onTenantChange).not.toHaveBeenCalledWith('t1');
+  });
 });

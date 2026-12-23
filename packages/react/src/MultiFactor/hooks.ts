@@ -23,6 +23,7 @@ export const useMultiFactor = ({
   promptPath = DEFAULT_MFA_PROMPT_PATH,
   onRedirect,
   onChallengeRedirect,
+  passTokenInUrl = false,
 }: UseMfaEnrollmentOptions): UseMfaEnrollmentResult<MfaSetup> => {
   const [setup, setSetup] = useState<MfaSetup | null>(null);
   const [errorType, setErrorType] = useState<EnrollmentError>(null);
@@ -54,13 +55,18 @@ export const useMultiFactor = ({
         return;
       }
 
-      // Store challenge token in sessionStorage rather than putting it in URL query params
-      storeMfaChallenge(params);
+      // Store challenge token in sessionStorage; include in query params only
+      // when explicitly requested or when sessionStorage is unavailable.
+      const stored = storeMfaChallenge(params);
 
       const searchParams = new URLSearchParams({
         method: params.method,
         scope: params.scope,
       });
+
+      if ((passTokenInUrl || !stored) && params.token) {
+        searchParams.set('token', params.token);
+      }
 
       if (params.destination) {
         searchParams.set('destination', params.destination);
@@ -72,7 +78,7 @@ export const useMultiFactor = ({
       const separator = safePromptPath.includes('?') ? '&' : '?';
       navigate(`${safePromptPath}${separator}${searchParams.toString()}`);
     },
-    [navigate, onChallengeRedirect, promptPath]
+    [navigate, onChallengeRedirect, passTokenInUrl, promptPath]
   );
 
   const startSetup = useCallback(async () => {

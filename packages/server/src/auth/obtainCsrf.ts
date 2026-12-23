@@ -22,15 +22,28 @@ function extractCookiePairs(headers: Headers): Map<string, string> {
   return map;
 }
 
+function splitSetCookieValues(values: string[]): string[] {
+  const result: string[] = [];
+  for (const entry of values) {
+    for (const part of entry.split(/,\s*(?=[^;,\s]+=)/)) {
+      const trimmed = part.trim();
+      if (trimmed) {
+        result.push(trimmed);
+      }
+    }
+  }
+  return result;
+}
+
 function extractSetCookies(headers: Headers): string[] {
   if (typeof headers.getSetCookie === 'function') {
     const list = headers.getSetCookie();
     if (list.length > 0) {
-      return list;
+      return splitSetCookieValues(list);
     }
   }
   const single = headers.get('set-cookie');
-  return single ? [single] : [];
+  return single ? splitSetCookieValues([single]) : [];
 }
 
 export default async function obtainCsrf<T = Response | { csrfToken: string }>(

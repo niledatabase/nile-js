@@ -74,16 +74,16 @@ describe('poster', () => {
       });
     });
 
-  it('rejects POST /api/_log with 404 when debug is disabled', async () => {
+  it('returns 204 no-op on POST /api/_log when debug is disabled', async () => {
     const req = new Request('http://localhost:3001/api/_log', {
       method: 'POST',
       body: JSON.stringify({ message: 'flood' }),
     });
     const res = (await apiGet(req)) as Response;
-    expect(res.status).toBe(404);
+    expect(res.status).toBe(204);
   });
 
-  it('sanitizes control chars and caps size on POST /api/_log when debug is enabled', async () => {
+  it('sanitizes control chars and truncates oversized bodies on POST /api/_log when debug is enabled', async () => {
     const errorMock = jest.fn();
     const debugPoster = POSTER(
       appRoutes(),
@@ -104,7 +104,10 @@ describe('poster', () => {
       method: 'POST',
       body: 'a'.repeat(5000),
     });
-    expect(((await debugPoster(oversized)) as Response).status).toBe(413);
+    expect(((await debugPoster(oversized)) as Response).status).toBe(200);
+    expect(errorMock).toHaveBeenCalledWith(
+      expect.stringMatching(/^a{4096}\.\.\.\[truncated\]$/)
+    );
 
     const injected = new Request('http://localhost:3001/api/_log', {
       method: 'POST',

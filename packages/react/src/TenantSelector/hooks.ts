@@ -1,21 +1,36 @@
-import React, { useCallback, useEffect } from 'react';
+import * as React from 'react';
+import { useCallback, useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
 
-import { componentFetch } from '../../lib/utils';
+import { compactQueryKey, componentFetch } from '../../lib/utils';
 import { useQueryClientOrDefault } from '../../lib/queryClient';
+import { useSessionConfig } from '../../lib/sessionConfig';
 
 import { HookProps, Tenant } from './types';
 
 const TENANT_COOKIE = 'nile.tenant-id';
 
 export function useTenants(params: HookProps & { disableQuery?: boolean }) {
-  const { disableQuery, tenants, baseUrl = '', basePath, auth, init } = params;
+  const sessionConfig = useSessionConfig();
+  const {
+    disableQuery,
+    tenants,
+    baseUrl = sessionConfig?.baseUrl ?? '',
+    basePath = sessionConfig?.basePath,
+    auth,
+    init,
+  } = params;
   const queryClient = useQueryClientOrDefault(params.client);
 
   // Using useQuery to fetch tenants data
   const query = useQuery<Tenant[]>(
     {
-      queryKey: ['tenants', baseUrl, basePath, params.fetchUrl],
+      queryKey: compactQueryKey([
+        'tenants',
+        baseUrl,
+        basePath,
+        params.fetchUrl,
+      ]),
       queryFn: async () => {
         const response = await componentFetch(
           params.fetchUrl ?? '/tenants',
@@ -50,6 +65,15 @@ export function useTenantId(
     params?.activeTenant ?? params?.tenant?.id
   );
   const { refetch } = useTenants({ ...params, disableQuery: true });
+
+  useEffect(() => {
+    if (params?.activeTenant) {
+      setTenant(params.activeTenant);
+      if (useCookie) {
+        setCookie(TENANT_COOKIE, params.activeTenant);
+      }
+    }
+  }, [params?.activeTenant, useCookie]);
 
   useEffect(() => {
     if (!tenant) {

@@ -3,6 +3,12 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [5.3.4-alpha.0](https://github.com/niledatabase/nile-js/compare/v5.3.3...v5.3.4-alpha.0) (2026-12-23)
+
+### Bug Fixes
+
+- **adapters:** fix Express, Next.js, Elysia, and Nitro v5.3.3 regressions ([2cbfb4b](https://github.com/niledatabase/nile-js/commit/2cbfb4b7c4c49ceecac184806ed4dc038545542b))
+
 ## [5.3.3](https://github.com/niledatabase/nile-js/compare/v5.3.3-alpha.5...v5.3.3) (2026-12-03)
 
 **Note:** Version bump only for package @niledatabase/express

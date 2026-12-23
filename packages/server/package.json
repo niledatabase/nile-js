@@ -1,6 +1,6 @@
 {
   "name": "@niledatabase/server",
-  "version": "5.3.3",
+  "version": "5.3.4-alpha.0",
   "license": "MIT",
   "main": "./dist/index.js",
   "module": "./dist/index.mjs",
@@ -20,9 +20,8 @@
   "files": [
     "dist"
   ],
-  "sideEffects": false,
   "engines": {
-    "node": ">=20.0.0"
+    "node": ">=18.14.1"
   },
   "scripts": {
     "start": "tsup --watch",

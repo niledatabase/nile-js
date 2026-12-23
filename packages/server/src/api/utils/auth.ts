@@ -1,6 +1,7 @@
 import { Config } from '../../utils/Config';
 
 import request from './request';
+import { proxyRoutes } from './routes';
 
 export type ProviderName =
   | 'discord'
@@ -66,7 +67,7 @@ export default async function auth(
   const { info, error } = config.logger('[nileauth]');
   info('checking auth');
 
-  const sessionUrl = `${config.apiUrl}/auth/session`;
+  const sessionUrl = proxyRoutes(config.apiUrl).SESSION;
   info(`using session ${sessionUrl}`);
 
   // Clone headers into a fresh GET Request without mutating incoming req.headers

@@ -3,6 +3,16 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [5.3.4-alpha.0](https://github.com/niledatabase/nile-js/compare/v5.3.3...v5.3.4-alpha.0) (2026-12-23)
+
+### Bug Fixes
+
+- **adapters:** fix Express, Next.js, Elysia, and Nitro v5.3.3 regressions ([2cbfb4b](https://github.com/niledatabase/nile-js/commit/2cbfb4b7c4c49ceecac184806ed4dc038545542b))
+- **client:** preserve background session state, baseUrl paths, and redirects ([6e3b4d8](https://github.com/niledatabase/nile-js/commit/6e3b4d8abeec743be0cff1e24507b4cedc2fe4ac))
+- **react:** fix SessionProvider, MFA, typing, and packaging regressions ([5cecc5d](https://github.com/niledatabase/nile-js/commit/5cecc5d7ac70a26334683bbbf03b3b157f8902d6))
+- **react:** sync controlled activeTenant and avoid stale-cache clobber ([9b107ce](https://github.com/niledatabase/nile-js/commit/9b107ce407bd7cb2855bb17869c95cd402aa4bcd))
+- **server:** restore Nile SET context and fix v5.3.3 regressions ([4bdd378](https://github.com/niledatabase/nile-js/commit/4bdd378d08f38871333b3b1cf23ceae473bd942c)), closes [#1091](https://github.com/niledatabase/nile-js/issues/1091)
+
 ## [5.3.3](https://github.com/niledatabase/nile-js/compare/v5.3.3-alpha.5...v5.3.3) (2026-12-03)
 
 ## 5.3.2 (2026-12-01)

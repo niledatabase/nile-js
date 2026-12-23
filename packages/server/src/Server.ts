@@ -1,4 +1,4 @@
-import pg, { Pool } from 'pg';
+import type { Pool } from 'pg';
 
 import {
   Context,
@@ -13,14 +13,15 @@ import Users from './users';
 import Tenants from './tenants';
 import Auth from './auth';
 import { HEADER_ORIGIN, HEADER_SECURE_COOKIES } from './utils/constants';
+import Handlers from './api/handlers';
 import { handlersWithContext } from './api/handlers/withContext';
 import { buildExtensionConfig, resolveExtension } from './api/utils/extensions';
 import {
   cloneContext,
   ctx,
   getActiveContext,
+  resolveEffectiveContext,
   resolveNileContext,
-  shouldUseOwnScopedContext,
   withNileContext,
 } from './api/utils/request-context';
 import { getTenantId } from './utils/Config/envVars';
@@ -47,9 +48,10 @@ export class Server {
   constructor(config?: NileConfig | ScopedInit) {
     if (config && SCOPED_INIT in config) {
       this.#config = config.config;
-      this.#handlers = config.handlers;
       this.#manager = config.manager;
       this.#config.extensionCtx = buildExtensionConfig(this);
+      this.#config.handlers = Handlers(this.#config.routes, this.#config);
+      this.#handlers = config.handlers;
       this.users = new Users(this.#config);
       this.tenants = new Tenants(this.#config);
       this.auth = new Auth(this.#config);
@@ -119,7 +121,17 @@ export class Server {
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   query: Pool['query'] = (...args: any[]) => {
-    const pool = this.#manager.getConnection(this.#config);
+    let pool: Pool;
+    try {
+      pool = this.#manager.getConnection(this.#config);
+    } catch (err) {
+      const maybeCallback = args[args.length - 1];
+      if (typeof maybeCallback === 'function') {
+        queueMicrotask(() => maybeCallback(err, undefined));
+        return;
+      }
+      return Promise.reject(err);
+    }
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     return (pool.query as (...queryArgs: any[]) => any)(...args);
@@ -129,7 +141,7 @@ export class Server {
    * Return a db object that can be used to talk to the database
    * Does not have a context by default
    */
-  get db(): pg.Pool & { clearConnections: () => Promise<void> } {
+  get db(): Pool & { clearConnections: () => Promise<void> } {
     const pool = this.#manager.getConnection(this.#config, true);
 
     return Object.assign(pool, {
@@ -205,7 +217,17 @@ export class Server {
 
     const explicitOverrides: PartialContext = {};
     if ('headers' in context) explicitOverrides.headers = context.headers;
-    if ('tenantId' in context) explicitOverrides.tenantId = context.tenantId;
+    if ('tenantId' in context) {
+      explicitOverrides.tenantId = context.tenantId;
+      if (
+        (context.tenantId === null ||
+          context.tenantId === undefined ||
+          context.tenantId === '') &&
+        !('userId' in context)
+      ) {
+        explicitOverrides.userId = undefined;
+      }
+    }
     if ('userId' in context) explicitOverrides.userId = context.userId;
 
     if (fn) {
@@ -270,14 +292,9 @@ export class Server {
    * Returns a snapshot of the active AsyncLocalStorage context, or this instance's bound context.
    */
   getContext(): Context {
-    const active = getActiveContext();
-    if (shouldUseOwnScopedContext(this.#config, active)) {
-      return cloneContext(this.#config.context);
-    }
-    if (active) {
-      return cloneContext(active);
-    }
-    return cloneContext(this.#config.context);
+    return cloneContext(
+      resolveEffectiveContext(this.#config, getActiveContext())
+    );
   }
 
   #spawnScoped(

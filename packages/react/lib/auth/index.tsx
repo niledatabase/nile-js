@@ -10,7 +10,7 @@
 //
 // We use HTTP POST requests with CSRF Tokens to protect against CSRF attacks.
 
-import React from 'react';
+import * as React from 'react';
 import {
   auth,
   getStatus,
@@ -21,11 +21,15 @@ import {
   AuthState,
 } from '@niledatabase/client';
 
+import { SessionConfigContext } from '../sessionConfig';
+import { QueryClientBoundary } from '../queryClient';
+
 export interface SessionProviderProps {
   children: React.ReactNode;
   session?: NileSession;
   baseUrl?: string;
   basePath?: string;
+  allowedOrigins?: string[];
   /**
    * A time interval (in seconds) after which the session will be re-fetched.
    * If set to `0` (default), the session is not polled.
@@ -186,9 +190,14 @@ export function useSession<R extends boolean>(
   }
 
   const { required, onUnauthenticated } = options ?? {};
+  const sessionConfig = React.useContext(SessionConfigContext);
 
   const requiredAndNotLoading = required && value.status === 'unauthenticated';
-  const basePath = value.state?.basePath || auth.state.basePath || '/api';
+  const basePath =
+    sessionConfig?.basePath ||
+    value.state?.basePath ||
+    auth.state.basePath ||
+    '/api';
 
   React.useEffect(() => {
     if (requiredAndNotLoading && typeof window !== 'undefined') {
@@ -231,7 +240,9 @@ function isResponse(value: unknown): value is Response {
   return typeof Response !== 'undefined' && value instanceof Response;
 }
 
-export function SessionProvider(props: SessionProviderProps) {
+export function SessionProvider(
+  props: SessionProviderProps
+): React.ReactElement {
   if (!SessionContext) {
     throw new Error('React Context is unavailable in Server Components');
   }
@@ -254,20 +265,21 @@ export function SessionProvider(props: SessionProviderProps) {
       : (state.session ?? null);
 
   React.useEffect(() => {
-    if (props.basePath || props.baseUrl) {
+    if (props.basePath || props.baseUrl || props.allowedOrigins) {
       auth.configure({
         basePath: props.basePath,
         baseUrl: props.baseUrl,
+        allowedOrigins: props.allowedOrigins,
       });
     }
     if (props.session !== undefined && !isResponse(props.session)) {
       auth.initialize({ baseUrl: props.baseUrl, session: props.session });
     } else {
       if (!auth.status) {
-        auth.getSession({ baseUrl: props.baseUrl });
+        auth.getSession();
       }
     }
-  }, [props.basePath, props.baseUrl, props.session]);
+  }, [props.basePath, props.baseUrl, props.allowedOrigins, props.session]);
 
   const isOnline = useOnline();
   const shouldRefetch = refetchWhenOffline !== false || isOnline;
@@ -308,6 +320,15 @@ export function SessionProvider(props: SessionProviderProps) {
     };
   }, [refetchOnWindowFocus, visibilityHandler]);
 
+  const sessionConfigValue = React.useMemo(
+    () => ({
+      baseUrl: props.baseUrl,
+      basePath: props.basePath,
+      allowedOrigins: props.allowedOrigins,
+    }),
+    [props.baseUrl, props.basePath, props.allowedOrigins]
+  );
+
   const isLoading =
     state.session === undefined && providedSession !== undefined
       ? false
@@ -324,8 +345,12 @@ export function SessionProvider(props: SessionProviderProps) {
     };
   }, [session, state, status]);
   return (
-    <SessionContext.Provider value={value as any}>
-      {children}
-    </SessionContext.Provider>
+    <SessionConfigContext.Provider value={sessionConfigValue}>
+      <QueryClientBoundary>
+        <SessionContext.Provider value={value as any}>
+          {children}
+        </SessionContext.Provider>
+      </QueryClientBoundary>
+    </SessionConfigContext.Provider>
   );
 }

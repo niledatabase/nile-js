@@ -1,4 +1,4 @@
-import React from 'react';
+import * as React from 'react';
 
 import { EmailSetup } from './types';
 import { MultiFactorVerify } from './MultiFactorVerify';
@@ -9,7 +9,7 @@ export function SetupEmail({
 }: {
   setup: EmailSetup;
   onSuccess: (scope: 'setup' | 'challenge') => void;
-}) {
+}): React.ReactElement {
   return (
     <div className="flex w-full max-w-sm flex-col items-center gap-3 text-center">
       <p className="text-sm text-muted-foreground">

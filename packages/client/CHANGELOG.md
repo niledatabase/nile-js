@@ -3,6 +3,12 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [5.3.4-alpha.0](https://github.com/niledatabase/nile-js/compare/v5.3.3...v5.3.4-alpha.0) (2026-12-23)
+
+### Bug Fixes
+
+- **client:** preserve background session state, baseUrl paths, and redirects ([6e3b4d8](https://github.com/niledatabase/nile-js/commit/6e3b4d8abeec743be0cff1e24507b4cedc2fe4ac))
+
 ## [5.3.3](https://github.com/niledatabase/nile-js/compare/v5.3.3-alpha.5...v5.3.3) (2026-12-03)
 
 **Note:** Version bump only for package @niledatabase/client

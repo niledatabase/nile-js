@@ -22,16 +22,18 @@ export async function login(
     throw new Error('Email and password are required');
   }
 
-  await nile.auth.signIn(
-    'credentials',
-    {
-      email,
-      password,
-    },
-    true
-  );
+  const user = await nile.withContext(async (ctxNile) => {
+    await ctxNile.auth.signIn(
+      'credentials',
+      {
+        email,
+        password,
+      },
+      true
+    );
 
-  const user = await nile.users.getSelf();
+    return ctxNile.users.getSelf();
+  });
 
   if (!user || user instanceof Response) {
     return {
