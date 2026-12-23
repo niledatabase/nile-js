@@ -1,4 +1,4 @@
-import React from 'react';
+import * as React from 'react';
 import QRCode from 'react-qr-code';
 
 import { AuthenticatorSetupProps } from './types';
@@ -9,7 +9,7 @@ export function SetupAuthenticator({
   setup,
   onError,
   onSuccess,
-}: AuthenticatorSetupProps) {
+}: AuthenticatorSetupProps): React.ReactElement {
   // react-qr-code exposes both default and named exports; normalize for bundlers.
   const QRComponent = (QRCode as unknown as { default?: unknown }).default
     ? (QRCode as unknown as { default: typeof QRCode }).default

@@ -2,8 +2,13 @@
 import { QueryClient, useQuery } from '@tanstack/react-query';
 import { ActiveSession } from '@niledatabase/client';
 
-import { componentFetch, ComponentFetchProps } from '../../lib/utils';
+import {
+  compactQueryKey,
+  componentFetch,
+  ComponentFetchProps,
+} from '../../lib/utils';
 import { useQueryClientOrDefault } from '../../lib/queryClient';
+import { useSessionConfig } from '../../lib/sessionConfig';
 
 export interface User {
   id: string;
@@ -27,9 +32,10 @@ export type HookProps = ComponentFetchProps & {
 };
 
 export function useMe(props?: HookProps): User | null {
+  const sessionConfig = useSessionConfig();
   const {
-    baseUrl = '',
-    basePath,
+    baseUrl = sessionConfig?.baseUrl ?? '',
+    basePath = sessionConfig?.basePath,
     fetchUrl,
     client,
     user,
@@ -39,7 +45,7 @@ export function useMe(props?: HookProps): User | null {
   const queryClient = useQueryClientOrDefault(client);
   const { data, isLoading } = useQuery<User | null>(
     {
-      queryKey: ['me', baseUrl, basePath, fetchUrl],
+      queryKey: compactQueryKey(['me', baseUrl, basePath, fetchUrl]),
       queryFn: async () => {
         const res = await componentFetch(fetchUrl ?? '/me', undefined, {
           auth,

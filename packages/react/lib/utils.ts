@@ -8,6 +8,17 @@ import {
 } from '@niledatabase/client';
 
 import { useQueryClientOrDefault } from './queryClient';
+import { useSessionConfig } from './sessionConfig';
+
+export function compactQueryKey(
+  parts: ReadonlyArray<string | undefined>
+): Array<string | undefined> {
+  const result = [...parts];
+  while (result.length > 2 && result[result.length - 1] === undefined) {
+    result.pop();
+  }
+  return result;
+}
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
@@ -166,9 +177,10 @@ export type PrefetchParams = {
   csrfUrl?: string;
 };
 export function usePrefetch(params?: PrefetchParams) {
+  const sessionConfig = useSessionConfig();
   const {
-    baseUrl = '',
-    basePath = '/api',
+    baseUrl = sessionConfig?.baseUrl ?? '',
+    basePath = sessionConfig?.basePath ?? '/api',
     disableQuery,
     init,
     client,
@@ -178,7 +190,12 @@ export function usePrefetch(params?: PrefetchParams) {
   const queryClient = useQueryClientOrDefault(client);
   useQuery(
     {
-      queryKey: ['providers', baseUrl, basePath, providersUrl],
+      queryKey: compactQueryKey([
+        'providers',
+        baseUrl,
+        basePath !== '/api' ? basePath : undefined,
+        providersUrl,
+      ]),
       queryFn: async () => {
         const res = await fetch(
           providersUrl ?? `${baseUrl}${basePath}/auth/providers`,
@@ -193,12 +210,20 @@ export function usePrefetch(params?: PrefetchParams) {
     },
     queryClient
   );
-  useCsrf({ baseUrl, basePath, disableQuery, init, client, csrfUrl });
+  useCsrf({
+    baseUrl,
+    basePath,
+    disableQuery,
+    init,
+    client: queryClient,
+    csrfUrl,
+  });
 }
 export function useCsrf(params?: PrefetchParams) {
+  const sessionConfig = useSessionConfig();
   const {
-    baseUrl = '',
-    basePath = '/api',
+    baseUrl = sessionConfig?.baseUrl ?? '',
+    basePath = sessionConfig?.basePath ?? '/api',
     disableQuery,
     init,
     client,
@@ -207,7 +232,12 @@ export function useCsrf(params?: PrefetchParams) {
   const queryClient = useQueryClientOrDefault(client);
   useQuery(
     {
-      queryKey: ['csrf', baseUrl, basePath, csrfUrl],
+      queryKey: compactQueryKey([
+        'csrf',
+        baseUrl,
+        basePath !== '/api' ? basePath : undefined,
+        csrfUrl,
+      ]),
       queryFn: async () => {
         const res = await fetch(
           csrfUrl ?? `${baseUrl}${basePath}/auth/csrf`,

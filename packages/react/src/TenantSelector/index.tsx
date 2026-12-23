@@ -1,5 +1,6 @@
 'use client';
-import React, { useCallback, useEffect, useState } from 'react';
+import * as React from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { QueryClient, useMutation } from '@tanstack/react-query';
 import { ArrowLeftRight, ChevronDown, Plus } from 'lucide-react';
 import { useForm } from 'react-hook-form';
@@ -41,7 +42,9 @@ import { ComponentProps, Tenant } from './types';
 
 export { useTenantId, useTenants } from './hooks';
 
-export default function TenantSelector(props: ComponentProps) {
+export default function TenantSelector(
+  props: ComponentProps
+): React.ReactElement {
   const { client } = props ?? {};
   return (
     <QueryClientBoundary client={client}>

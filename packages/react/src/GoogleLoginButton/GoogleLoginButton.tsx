@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import * as React from 'react';
 
 import { ButtonProps } from '../../components/ui/button';
 import { SSOButton } from '../SSOButton';
@@ -12,7 +12,9 @@ import { SSOButtonProps } from '../types';
  * @param props callbackUrl: a string to override the URL provided by the context
  * @returns a JSX.Element to render
  */
-const GoogleSSOButton = (props: ButtonProps & SSOButtonProps) => (
+const GoogleSSOButton = (
+  props: ButtonProps & SSOButtonProps
+): React.ReactElement => (
   <SSOButton
     provider="google"
     dataSlot="google-button"

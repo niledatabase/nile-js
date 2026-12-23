@@ -2,17 +2,19 @@ import { ChallengeRedirect } from './types';
 
 export const MFA_CHALLENGE_STORAGE_KEY = 'nile.mfa.challenge';
 
-export function storeMfaChallenge(params: ChallengeRedirect): void {
+export function storeMfaChallenge(params: ChallengeRedirect): boolean {
   if (typeof window === 'undefined') {
-    return;
+    return false;
   }
   try {
     window.sessionStorage.setItem(
       MFA_CHALLENGE_STORAGE_KEY,
       JSON.stringify(params)
     );
+    return true;
   } catch {
-    // Ignore storage failures (e.g. private browsing / disabled storage)
+    // Storage unavailable (e.g. private browsing / disabled storage)
+    return false;
   }
 }
 

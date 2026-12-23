@@ -1,5 +1,6 @@
 'use client';
-import React, { useMemo } from 'react';
+import * as React from 'react';
+import { useMemo } from 'react';
 import { NileSession, NonErrorSession } from '@niledatabase/client';
 
 import {
@@ -28,7 +29,7 @@ export default function SignedIn({
   ...props
 }: SessionProviderProps & {
   className?: string;
-}) {
+}): React.ReactElement | null {
   const isRes =
     typeof Response !== 'undefined' && startSession instanceof Response;
   const session = useMemo(() => {
