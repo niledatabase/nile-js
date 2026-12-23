@@ -143,9 +143,21 @@ jobs:
           NILEDB_API_URL: ${{ secrets.NILEDB_API_URL }}
         run: yarn test:server:integration
 
+  integration-gate:
+    if: always() && github.event_name == 'pull_request'
+    needs: [integration]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify live DB integration result
+        run: |
+          if [ "${{ needs.integration.result }}" != "success" ] && [ "${{ needs.integration.result }}" != "skipped" ]; then
+            echo "Live DB integration tests failed (result: ${{ needs.integration.result }})"
+            exit 1
+          fi
+
   deploy:
     if: github.event_name == 'pull_request'
-    needs: [lint, typecheck, test, smoke]
+    needs: [lint, typecheck, test, smoke, integration-gate]
     runs-on: ubuntu-latest
     # Auto-deploy for trusted users (OWNER, MEMBER, COLLABORATOR)
     # Others will use the 'preview' environment which can have required reviewers
