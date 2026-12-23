@@ -3,6 +3,13 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [5.3.4-alpha.0](https://github.com/niledatabase/nile-js/compare/v5.3.3...v5.3.4-alpha.0) (2026-12-23)
+
+### Bug Fixes
+
+- **react:** fix SessionProvider, MFA, typing, and packaging regressions ([5cecc5d](https://github.com/niledatabase/nile-js/commit/5cecc5d7ac70a26334683bbbf03b3b157f8902d6))
+- **react:** sync controlled activeTenant and avoid stale-cache clobber ([9b107ce](https://github.com/niledatabase/nile-js/commit/9b107ce407bd7cb2855bb17869c95cd402aa4bcd))
+
 ## [5.3.3](https://github.com/niledatabase/nile-js/compare/v5.3.3-alpha.5...v5.3.3) (2026-12-03)
 
 **Note:** Version bump only for package @niledatabase/react
